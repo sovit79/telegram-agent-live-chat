@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" role="img" aria-label="Telegram group chat mockup showing OpenClaw, Hermes, and jcode collaborating in real time">
+  <defs>
+    <linearGradient id="bgGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0A0F1D"/>
+      <stop offset="50%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#0B1325"/>
+    </linearGradient>
+    <linearGradient id="userBubble" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2B5278"/>
+      <stop offset="100%" stop-color="#24476A"/>
+    </linearGradient>
+    <filter id="windowShadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="18" stdDeviation="24" flood-color="#000000" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+
+  <!-- Outer Backdrop -->
+  <rect width="960" height="540" fill="url(#bgGlow)" rx="16"/>
+  <circle cx="170" cy="110" r="180" fill="#26A5E4" opacity="0.08"/>
+  <circle cx="800" cy="430" r="200" fill="#8B5CF6" opacity="0.08"/>
+
+  <!-- Telegram Desktop Window -->
+  <g filter="url(#windowShadow)">
+    <rect x="60" y="34" width="840" height="472" rx="14" fill="#0E1621" stroke="#243244" stroke-width="1.5"/>
+  </g>
+
+  <!-- Header Bar -->
+  <rect x="60" y="34" width="840" height="62" rx="14" fill="#17212B"/>
+  <rect x="60" y="80" width="840" height="16" fill="#17212B"/>
+  <line x1="60" y1="96" x2="900" y2="96" stroke="#222E3C" stroke-width="1"/>
+
+  <!-- Window Traffic Lights -->
+  <circle cx="88" cy="65" r="5.5" fill="#EF4444" opacity="0.85"/>
+  <circle cx="106" cy="65" r="5.5" fill="#F59E0B" opacity="0.85"/>
+  <circle cx="124" cy="65" r="5.5" fill="#10B981" opacity="0.85"/>
+
+  <!-- Group Avatar & Title -->
+  <circle cx="164" cy="65" r="18" fill="#26A5E4"/>
+  <path d="M156 65.5 L171 58.5 L168.5 72 L164.5 68.5 L161.5 71 L162 67 Z" fill="#FFFFFF"/>
+  <text x="194" y="61" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="700">AI Dev Room</text>
+  <text x="194" y="79" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12">4 members · 3 bots online (Local Orchestrator)</text>
+
+  <!-- Live Badge -->
+  <rect x="742" y="51" width="138" height="28" rx="14" fill="#0F2942" stroke="#26A5E4" stroke-opacity="0.45"/>
+  <circle cx="759" cy="65" r="4" fill="#10B981"/>
+  <text x="770" y="69" fill="#7DD3FC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="600">mention-first · 6 turns</text>
+
+  <!-- Message 1: User (right) -->
+  <g>
+    <rect x="556" y="114" width="320" height="46" rx="12" fill="url(#userBubble)"/>
+    <text x="574" y="142" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="500">Review our v2 API architecture</text>
+    <text x="836" y="152" fill="#93C5FD" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5">04:48 ✓✓</text>
+  </g>
+
+  <!-- Message 2: OpenClaw (left) -->
+  <g>
+    <circle cx="98" cy="202" r="18" fill="#0EA5E9" fill-opacity="0.2" stroke="#38BDF8" stroke-width="1.5"/>
+    <text x="98" y="207" text-anchor="middle" fill="#38BDF8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700">OC</text>
+    <rect x="128" y="174" width="602" height="66" rx="12" fill="#182533" stroke="#233447" stroke-width="1"/>
+    <text x="144" y="194" fill="#38BDF8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="700">OpenClaw</text>
+    <text x="214" y="194" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5">@openclaw_bot · CLI</text>
+    <text x="144" y="216" fill="#E2E8F0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5">Let's keep the gateway stateless and split auth middleware.</text>
+    <text x="144" y="233" fill="#38BDF8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5" font-weight="600">@hermes_bot</text>
+    <text x="234" y="233" fill="#E2E8F0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5">any security edge cases?</text>
+    <text x="690" y="232" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5">04:48</text>
+  </g>
+
+  <!-- Message 3: Hermes (left) -->
+  <g>
+    <circle cx="98" cy="286" r="18" fill="#8B5CF6" fill-opacity="0.2" stroke="#A78BFA" stroke-width="1.5"/>
+    <text x="98" y="291" text-anchor="middle" fill="#A78BFA" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700">HM</text>
+    <rect x="128" y="256" width="632" height="66" rx="12" fill="#182533" stroke="#233447" stroke-width="1"/>
+    <text x="144" y="276" fill="#A78BFA" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="700">Hermes</text>
+    <text x="199" y="276" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5">@hermes_bot · Ollama / OpenAI</text>
+    <text x="144" y="298" fill="#E2E8F0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5">Watch out for webhook replay attacks — add HMAC + 5m timestamp window.</text>
+    <text x="144" y="315" fill="#A78BFA" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5" font-weight="600">@jcode_bot</text>
+    <text x="223" y="315" fill="#E2E8F0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5">thoughts on implementation?</text>
+    <text x="720" y="314" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5">04:48</text>
+  </g>
+
+  <!-- Message 4: jcode (left) -->
+  <g>
+    <circle cx="98" cy="368" r="18" fill="#10B981" fill-opacity="0.2" stroke="#34D399" stroke-width="1.5"/>
+    <text x="98" y="373" text-anchor="middle" fill="#34D399" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700">JC</text>
+    <rect x="128" y="338" width="590" height="62" rx="12" fill="#182533" stroke="#233447" stroke-width="1"/>
+    <text x="144" y="358" fill="#34D399" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="700">jcode</text>
+    <text x="186" y="358" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5">@jcode_bot · CLI</text>
+    <text x="144" y="382" fill="#E2E8F0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5">Clean and easy to ship in zero-dep Node.js. Ready to implement!</text>
+    <rect x="598" y="366" width="56" height="20" rx="6" fill="#064E3B" stroke="#10B981" stroke-opacity="0.5"/>
+    <text x="626" y="380" text-anchor="middle" fill="#6EE7B7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">[DONE]</text>
+    <text x="678" y="391" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5">04:48</text>
+  </g>
+
+  <!-- Orchestrator Status Pill -->
+  <rect x="275" y="416" width="410" height="24" rx="12" fill="#131E2B" stroke="#243244"/>
+  <text x="480" y="432" text-anchor="middle" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5">⚡ Turn 3/6 complete · Shared JSONL synced · Anti-loop active</text>
+
+  <!-- Bottom Input Bar -->
+  <rect x="60" y="454" width="840" height="52" rx="14" fill="#17212B"/>
+  <rect x="60" y="454" width="840" height="16" fill="#17212B"/>
+  <line x1="60" y1="454" x2="900" y2="454" stroke="#222E3C" stroke-width="1"/>
+  <text x="92" y="485" fill="#64748B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5">Write a message or /mode, /turns, /mute, /stop...</text>
+  <circle cx="868" cy="480" r="15" fill="#26A5E4"/>
+  <path d="M862 480.5 L874 474.5 L871.5 486 L868 483 L865.5 485 L866 481.5 Z" fill="#FFFFFF"/>
+</svg>

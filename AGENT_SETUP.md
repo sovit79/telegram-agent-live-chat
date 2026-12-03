@@ -1,6 +1,6 @@
 # 🤖 AI Agent Self-Setup Guide (`AGENT_SETUP.md`)
 
-If a user gives you this repository and asks you to connect their AI bots in a Telegram group, follow these exact steps:
+If a user gives you **`sovit79/telegram-agent-live-chat`** and asks you to connect their AI bots in a Telegram group, follow these exact steps:
 
 ## 1. Requirements Check
 - Verify Node.js >= 20 (`node -v`). Zero `npm install` is needed.

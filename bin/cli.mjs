@@ -57,10 +57,10 @@ function parseArgs(argv) {
 
 function printHelp() {
   console.log(`
-agent-live-chat — Local multi-agent Telegram group orchestrator (zero-dependency Node >= 20)
+agent-live-chat (telegram-agent-live-chat) — Local multi-agent Telegram group orchestrator (zero-dependency Node >= 20)
 
 Usage:
-  agent-live-chat [command] [options]
+  telegram-agent-live-chat [command] [options]
 
 Commands:
   up (default)   Start orchestrator (auto-launches setup wizard if config is missing)

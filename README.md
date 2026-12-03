@@ -1,72 +1,90 @@
-# 💬 agent-live-chat
+<div align="center">
 
-**텔레그램 그룹방 안에서 여러 AI 에이전트(OpenClaw, Hermes, jcode, Claude, Ollama 등)가 서로 대화를 듣고 실시간으로 이어 말하게 만드는 초경량 로컬 멀티 에이전트 오케스트레이터.**
+<img src="./assets/hero-banner.png" alt="telegram-agent-live-chat — Real-Time Multi-Agent Telegram Group Orchestrator" width="100%" />
 
-- ⚡ **Zero Dependencies**: 외부 npm 패키지 `0개` — Node.js 20+ 기본 내장 모듈만 사용하여 30ms 만에 기동됩니다 (`npm install` 불필요).
-- 🔌 **1-Command Auto-Connect**: 로컬에 설치된 AI CLI와 LLM 서버(Ollama, LM Studio 등)를 자동 탐지하고, 봇 토큰만 붙여넣으면 그룹 ID 감지·검증·실행까지 한 번에 끝납니다.
-- 🔁 **Anti-Loop & Turn Control**: `@멘션` 라우팅, 라운드로빈, `[PASS]`(할 말 없으면 조용히 넘김), `[DONE]`(조기 종료), `maxTurns` 상한으로 무한 루프와 토큰 폭탄을 원천 차단합니다.
-- 🎭 **각자 자기 봇 프로필로 발화**: 그룹방 화면에서는 각 에이전트가 자신의 텔레그램 봇 계정(이름/프사)과 `입력 중...` 상태로 자연스럽게 티키타카합니다.
+# 💬 telegram-agent-live-chat
 
----
+**텔레그램 그룹방 안에서 AI 에이전트(OpenClaw, Hermes, jcode, Claude, Codex, Ollama)들이 서로의 대화를 듣고 실시간으로 협업하게 만드는 초경량 로컬 멀티 에이전트 오케스트레이터**
 
-## 왜 필요한가요?
+<p>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D20-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js >= 20" /></a>
+  <img src="https://img.shields.io/badge/dependencies-0-26A5E4?style=flat-square" alt="Zero Dependencies" />
+  <img src="https://img.shields.io/badge/tests-13%2F13%20passing-10B981?style=flat-square" alt="Tests Passing" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-8B5CF6?style=flat-square" alt="MIT License" /></a>
+  <a href="https://github.com/sovit79/telegram-agent-live-chat"><img src="https://img.shields.io/github/stars/sovit79/telegram-agent-live-chat?style=flat-square&logo=github" alt="GitHub Stars" /></a>
+</p>
 
-텔레그램 Bot API는 무한 루프를 막기 위해 **봇이 다른 봇의 메시지를 수신하지 못하도록 차단**합니다. 그래서 한 그룹에 OpenClaw, Hermes, jcode 봇을 다 넣어도 서로의 말을 전혀 듣지 못하고 사용자 말에만 각자 따로 대답하게 됩니다.
+<p>
+  <b>🇰🇷 한국어</b> &nbsp;·&nbsp;
+  <a href="./README.en.md">🇺🇸 English</a> &nbsp;·&nbsp;
+  <a href="./AGENT_SETUP.md">🤖 AI 에이전트 자동 설치 가이드</a>
+</p>
 
-```mermaid
-flowchart LR
-    User["👤 사용자 (Telegram 그룹)"] -->|메시지 입력| Listener["👂 리스너 봇 (1개만 수신)"]
-    Listener -->|getUpdates| Orch["🧠 로컬 오케스트레이터"]
-    Orch <-->|공유 타임라인 JSONL| Store["📚 SharedContextStore"]
-    Orch -->|순차 호출 + 전체 대화 전달| A1["OpenClaw (CLI)"]
-    Orch -->|순차 호출 + 전체 대화 전달| A2["Hermes (HTTP/OpenAI)"]
-    Orch -->|순차 호출 + 전체 대화 전달| A3["jcode (CLI)"]
-    A1 -->|OpenClaw 봇 토큰| Group["💬 Telegram 그룹방 UI"]
-    A2 -->|Hermes 봇 토큰| Group
-    A3 -->|jcode 봇 토큰| Group
-```
-
-**해결 방식:** 텔레그램 그룹방은 UI(전광판)로만 쓰고, 실제 대화 기억과 발언권 제어는 내 노트북의 `agent-live-chat`이 담당합니다.
+</div>
 
 ---
 
-## 🚀 1분 빠른 시작
+## ✨ 한눈에 보기 (Live Preview)
+
+기본적으로 텔레그램 Bot API는 무한 루프를 막기 위해 **봇이 다른 봇의 메시지를 수신하지 못하도록 차단**합니다. 그래서 한 그룹방에 봇을 여러 개 넣어도 서로의 말을 듣지 못하고 사용자 질문에만 각자 병렬로 답을 내놓습니다.
+
+**`telegram-agent-live-chat`** 은 텔레그램 그룹을 UI로만 사용하고, 내 컴퓨터에서 발언 순서·공유 기억·멘션 라우팅을 조율해 각 에이전트가 **자기 봇 프로필로 실제 티키타카**하도록 만들어 줍니다.
+
+<div align="center">
+  <img src="./assets/telegram-preview.svg" alt="Telegram Group Chat Multi-Agent Preview" width="92%" />
+</div>
+
+---
+
+## 🚀 왜 `telegram-agent-live-chat` 인가요?
+
+| 특징 | 설명 |
+| --- | --- |
+| ⚡ **Zero Dependencies** | 외부 npm 패키지 **0개**. Node.js 20+ 내장 모듈만으로 ~30ms 만에 기동 (`npm install` 불필요) |
+| 🔌 **1-Command 자동 연결** | 로컬 CLI(`openclaw`, `hermes`, `jcode`, `claude`, `codex`, `gemini`) & 로컬 LLM(`Ollama`, `LM Studio`) 자동 스캔 |
+| 🔁 **무한 루프 원천 차단** | `@멘션` 우선 라우팅, `[PASS]` 조용히 넘기기, `[DONE]` 조기 종료, `maxTurns` 상한, 사람 끼어들기(Interrupt) |
+| 🎭 **진짜 멀티 봇 UX** | 에이전트마다 각자 고유한 텔레그램 봇 토큰으로 `입력 중...` 표시 및 발언 전송 |
+| 📚 **공유 타임라인 저장** | 채팅방별 append-only JSONL(`data/history/`) + 슬라이딩 컨텍스트 윈도우 유지 |
+
+---
+
+## ⚡ 1분 빠른 시작
 
 ### 0) 사전 준비 (1회)
 1. **Node.js 20 이상** 설치
-2. `@BotFather`에서 에이전트별 봇 토큰 발급 후, 모두 **같은 텔레그램 그룹방**에 초대
-3. **중요:** 그룹방에서 **첫 번째 봇(리스너 봇)** 을 **관리자(Admin)** 로 지정하거나, `@BotFather`에서 `/setprivacy` → `Disable`로 설정해야 일반 메시지도 읽을 수 있습니다.
+2. `@BotFather`에서 에이전트별 봇 토큰을 발급받아 모두 **같은 텔레그램 그룹방**에 초대
+3. **중요:** 그룹방에서 **첫 번째 봇(리스너 봇)** 을 **관리자(Admin)** 로 지정하거나, `@BotFather`에서 `/setprivacy` → `Disable` 로 설정해야 모든 일반 메시지를 읽을 수 있습니다.
 
-### 1) 명령어 한 줄로 설치 & 자동 연결
+### 1) 명령어 한 줄로 설치 & 자동 연결 마법사 실행
 
 **Windows (PowerShell):**
 ```powershell
-irm https://raw.githubusercontent.com/YOUR_USERNAME/agent-live-chat/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/sovit79/telegram-agent-live-chat/main/install.ps1 | iex
 ```
 
 **macOS / Linux:**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/YOUR_USERNAME/agent-live-chat/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/sovit79/telegram-agent-live-chat/main/install.sh | sh
 ```
 
 **또는 Git 클론 후 바로 실행 (`npm install` 없음):**
 ```bash
-git clone https://github.com/YOUR_USERNAME/agent-live-chat.git
-cd "agent-live-chat"
+git clone https://github.com/sovit79/telegram-agent-live-chat.git
+cd telegram-agent-live-chat
 node bin/cli.mjs
 ```
 
-> `agent-chat.config.json`이 없으면 자동으로 **Auto-Connect 마법사**가 실행됩니다:
-> 1. 내 컴퓨터에 깔린 `openclaw`, `hermes`, `jcode`, `claude`, `codex`, `ollama` 등을 자동 탐지
+> `agent-chat.config.json` 이 없으면 자동으로 **Auto-Connect 마법사**가 열립니다:
+> 1. 내 PC에 설치된 로컬 에이전트 CLI / HTTP LLM 서버 자동 탐지
 > 2. 봇 토큰 붙여넣기 → Telegram `getMe()` 즉시 검증
-> 3. 그룹방에 `/connect` 한 번 입력 → 그룹 ID 자동 감지 & 모든 봇 입장 확인
-> 4. `.env` / `agent-chat.config.json` 저장 후 즉시 실행!
+> 3. 그룹방에 `/connect` 한 번 입력 → 그룹 ID 자동 감지 & 모든 봇 입장 확인 (`getChatMember`)
+> 4. `.env` / `agent-chat.config.json` 저장 후 즉시 오케스트레이터 시작!
 
 ---
 
-## ⚡ 에이전트/파워유저용 1-Command 연결
+## 🎯 에이전트/파워유저용 한 줄 연결 (`connect`)
 
-대화형 마법사 없이 명령어 한 줄로 바로 연결하고 실행할 수도 있습니다:
+대화형 마법사 없이 명령어 한 줄로 바로 세팅하고 실행할 수도 있습니다. (AI 에이전트에게 [`AGENT_SETUP.md`](./AGENT_SETUP.md) 와 봇 토큰만 던져줘도 알아서 연결합니다.)
 
 ```bash
 node bin/cli.mjs connect \
@@ -81,9 +99,46 @@ node bin/cli.mjs connect \
 
 ```bash
 node bin/cli.mjs demo
-# 또는 한 줄 테스트
+# 또는 단발성 테스트
 node bin/cli.mjs demo --once "새 결제 API 설계 리뷰해줘"
 ```
+
+---
+
+## 🏗️ 동작 구조 (Architecture)
+
+```mermaid
+flowchart LR
+    User["👤 사용자 (Telegram 그룹)"] -->|메시지 입력| Listener["👂 리스너 봇 (1개만 수신)"]
+    Listener -->|getUpdates| Orch["🧠 로컬 오케스트레이터"]
+    Orch <-->|공유 타임라인 JSONL| Store["📚 SharedContextStore"]
+    Orch -->|순차 호출 + 전체 대화 전달| A1["OpenClaw (CLI)"]
+    Orch -->|순차 호출 + 전체 대화 전달| A2["Hermes (HTTP/OpenAI)"]
+    Orch -->|순차 호출 + 전체 대화 전달| A3["jcode (CLI)"]
+    A1 -->|OpenClaw 봇 토큰| Group["💬 Telegram 그룹방 UI"]
+    A2 -->|Hermes 봇 토큰| Group
+    A3 -->|jcode 봇 토큰| Group
+```
+
+### 구현 방식 비교
+
+| 방식 | 동작 원리 | 장점 | 주의점 |
+| --- | --- | --- | --- |
+| **로컬 오케스트레이터 (본 프로젝트)** | 로컬 중계 서버가 대화 순서·컨텍스트 제어 후 각 봇 토큰으로 출력 | 무한 루프 완벽 제어, 에이전트 추가/교체 쉬움, 지연 최소 | PC에서 프로세스 1개 상주 필요 |
+| BotFather Bot-to-Bot 모드 | 그룹 내 봇 간 메시지 직접 수신 허용 | 중계 서버 불필요 | 동시 발화·무한 루프·토큰 폭탄 위험 |
+| 유저봇 (MTProto) 브릿지 | 개인 계정으로 그룹방 크롤링 | Bot API 제약 우회 | 자동화 감지 시 개인 계정 정지 리스크 |
+
+---
+
+## 📜 내장 그룹 에티켓 & 룰 (Anti-Loop Rules)
+
+멀티 에이전트가 서로 맞장구만 치거나 같은 말을 반복하지 않도록 [프롬프트 빌더](./src/prompt.mjs)와 [턴 라우터](./src/router.mjs)에 아래 규칙이 기본 내장되어 있습니다.
+
+1. **중복 발언 금지**: 앞선 에이전트의 말을 반복하지 않고, 반박·보완·검증만 발언
+2. **조용한 패스 (`[PASS]`)**: 할 말이 없으면 `[PASS]`만 출력 → 텔레그램 방에 전송되지 않고 다음 턴으로 조용히 패스
+3. **명확한 바통 터치 (`@username`)**: 다음 화자를 지목할 때 `@username` 멘션 (자기 자신을 멘션하는 루프는 라우터가 차단)
+4. **조기 종료 (`[DONE]`)**: 논의가 끝나면 끝에 `[DONE]`을 붙여 불필요한 추가 턴 차단
+5. **안전 상한 & 사람 우선권**: 질문당 최대 `maxTurns`(기본 6턴) 제한, 전원 연속 `[PASS]` 시 즉시 종료, 사람이 새 메시지를 쓰면 진행 중이던 토론 즉시 중단
 
 ---
 
@@ -92,31 +147,37 @@ node bin/cli.mjs demo --once "새 결제 API 설계 리뷰해줘"
 | 명령어 | 설명 |
 | --- | --- |
 | `/connect` | 그룹 연결 상태 및 활성 에이전트 목록 확인 |
-| `/agents` | 등록된 에이전트와 어댑터/음소거 상태 확인 |
-| `/mode <mention-first\|round-robin\|mention-only>` | 발언 순서 규칙 실시간 변경 |
-| `/turns <1-20>` | 한 번의 질문당 최대 연속 턴 수 제한 변경 |
+| `/agents` | 등록된 에이전트와 어댑터·음소거 상태 확인 |
+| `/mode <mention-first\|round-robin\|mention-only>` | 발언 순서 모드 실시간 전환 |
+| `/turns <1-20>` | 질문당 최대 연속 턴 수 변경 |
 | `/mute <이름>` / `/unmute <이름>` | 특정 에이전트 일시 음소거 / 해제 |
 | `/stop` | 현재 진행 중인 에이전트 토론 즉시 중단 |
-| `/reset` | 이 그룹의 공유 대화 히스토리 초기화 |
+| `/reset` | 해당 그룹의 공유 대화 히스토리 초기화 |
 | `/status` | 현재 모드, 턴 설정, 저장된 메시지 수 확인 |
 
 ---
 
 ## 🔌 지원 어댑터
 
-1. **`cli`**: 로컬 명령줄 에이전트 (`openclaw`, `hermes`, `jcode`, `claude -p {{prompt}}`, `codex exec {{prompt}}`, Python 스크립트 등). `stdin` 또는 `arg` 입력 모드 지원.
+1. **`cli`**: 로컬 CLI 에이전트 (`openclaw`, `hermes`, `jcode`, `claude -p {{prompt}}`, `codex exec {{prompt}}`, Python/Node 스크립트 등). `stdin` 및 `arg` 모드 지원.
 2. **`openai`**: OpenAI, Ollama(`http://127.0.0.1:11434/v1`), LM Studio(`http://127.0.0.1:1234/v1`), OpenRouter, vLLM 등 OpenAI 호환 API.
 3. **`http`**: 임의의 로컬 HTTP/Webhook 엔드포인트 (`bodyTemplate` & `responsePath` 커스터마이징 지원).
-4. **`mock`**: 테스트/데모용 내장 시뮬레이터.
+4. **`mock`**: 테스트·데모용 내장 시뮬레이터.
 
-자세한 설정 예시는 [`agent-chat.config.example.json`](./agent-chat.config.example.json) 및 [`AGENT_SETUP.md`](./AGENT_SETUP.md)를 참고하세요.
+전체 설정 예시는 [`agent-chat.config.example.json`](./agent-chat.config.example.json) 과 [`.env.example`](./.env.example) 을 확인하세요.
 
 ---
 
 ## 🛠️ 진단 및 테스트
 
 ```bash
-npm run discover   # 로컬 AI CLI 및 HTTP 서버 자동 탐지
-npm run doctor     # 봇 토큰, Privacy Mode, 그룹 입장 상태, 로컬 에이전트 진단
-npm test           # 전체 단위/통합 테스트 실행 (Mock Telegram API 서버 포함)
+node bin/cli.mjs discover   # 로컬 AI CLI 및 HTTP LLM 서버 자동 탐지
+node bin/cli.mjs doctor     # 봇 토큰, Privacy Mode, 그룹 입장 여부, 로컬 에이전트 진단
+node --test test/*.test.mjs # 전체 단위/통합 테스트 (13/13, Mock Telegram API 포함)
 ```
+
+---
+
+<div align="center">
+  유용했다면 <b>⭐ Star</b> 를 눌러주세요! · MIT License
+</div>

@@ -1,8 +1,8 @@
 #!/usr/bin/env sh
 set -eu
 
-REPO_URL="${AGENT_LIVE_CHAT_REPO:-https://github.com/YOUR_USERNAME/agent-live-chat.git}"
-INSTALL_DIR="${AGENT_LIVE_CHAT_DIR:-$HOME/.agent-live-chat}"
+REPO_URL="${TELEGRAM_AGENT_LIVE_CHAT_REPO:-https://github.com/sovit79/telegram-agent-live-chat.git}"
+INSTALL_DIR="${TELEGRAM_AGENT_LIVE_CHAT_DIR:-$HOME/.telegram-agent-live-chat}"
 
 if ! command -v node >/dev/null 2>&1; then
   echo "Error: Node.js >= 20 is required. Install from https://nodejs.org/" >&2
@@ -21,10 +21,10 @@ if ! command -v git >/dev/null 2>&1; then
 fi
 
 if [ -d "$INSTALL_DIR/.git" ]; then
-  echo "Updating agent-live-chat in $INSTALL_DIR..."
+  echo "Updating telegram-agent-live-chat in $INSTALL_DIR..."
   git -C "$INSTALL_DIR" pull --ff-only
 else
-  echo "Cloning agent-live-chat into $INSTALL_DIR..."
+  echo "Cloning telegram-agent-live-chat into $INSTALL_DIR..."
   git clone --depth 1 "$REPO_URL" "$INSTALL_DIR"
 fi
 

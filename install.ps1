@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 
-$RepoUrl = if ($env:AGENT_LIVE_CHAT_REPO) { $env:AGENT_LIVE_CHAT_REPO } else { "https://github.com/YOUR_USERNAME/agent-live-chat.git" }
-$InstallDir = if ($env:AGENT_LIVE_CHAT_DIR) { $env:AGENT_LIVE_CHAT_DIR } else { Join-Path $HOME ".agent-live-chat" }
+$RepoUrl = if ($env:TELEGRAM_AGENT_LIVE_CHAT_REPO) { $env:TELEGRAM_AGENT_LIVE_CHAT_REPO } else { "https://github.com/sovit79/telegram-agent-live-chat.git" }
+$InstallDir = if ($env:TELEGRAM_AGENT_LIVE_CHAT_DIR) { $env:TELEGRAM_AGENT_LIVE_CHAT_DIR } else { Join-Path $HOME ".telegram-agent-live-chat" }
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
   Write-Error "Node.js >= 20 is required. Install from https://nodejs.org/"
@@ -20,10 +20,10 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 }
 
 if (Test-Path (Join-Path $InstallDir ".git")) {
-  Write-Host "Updating agent-live-chat in $InstallDir..."
+  Write-Host "Updating telegram-agent-live-chat in $InstallDir..."
   git -C $InstallDir pull --ff-only
 } else {
-  Write-Host "Cloning agent-live-chat into $InstallDir..."
+  Write-Host "Cloning telegram-agent-live-chat into $InstallDir..."
   git clone --depth 1 $RepoUrl $InstallDir
 }
 
