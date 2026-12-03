@@ -10,7 +10,15 @@ If a user asks you to set up, connect, or update **TALC** so their bots talk to 
 >
 > **Multi-bot group rule:** If multiple bots are in the same Telegram group and only one lead bot was mentioned to install/configure this tool, **only that lead bot** should run installation and write `.env` / `agent-chat.config.json` so peers do not race on `git clone` / config writes.
 
-## 1. Zero-Conflict Mode (Recommended when gateways are already running)
+## 1. Fastest 1-Command Auto-Import (Hermes + OpenClaw + Zero-Conflict Relay)
+
+Run **`auto`** first — it scans **both** `~/.hermes` (default + `profiles/*`) **and** `~/.openclaw/openclaw.json` directly from disk (works even if OpenClaw gateway returns `503`), verifies tokens, filters to bots that are actual members of `--chat <CHAT_ID>`, sets `agentTimeoutMs: 180000` + auto-scaled `maxTurns` (up to 30), enables Zero-Conflict Relay Mode, and triggers `hello` check-in greetings:
+
+```bash
+node bin/cli.mjs auto --chat <CHAT_ID> --no-start
+```
+
+If you need to add extra custom bots manually (e.g. a remote phone bot or custom CLI), pass `--bot` specs via `connect`:
 
 If the bots in the group are **already polled** by existing gateways (e.g. Hermes, OpenClaw, jcode):
 

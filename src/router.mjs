@@ -80,13 +80,16 @@ export class TurnRouter {
    * @param {{
    *   mode?: "mention-first" | "round-robin" | "mention-only",
    *   maxTurns?: number,
-   *   autoContinue?: boolean
+   *   autoContinue?: boolean,
+   *   autoScaleTurns?: boolean
    * }} [options]
    */
   constructor(options = {}) {
     this.mode = options.mode || "mention-first";
-    this.maxTurns = options.maxTurns ?? 6;
+    this.maxTurns = options.maxTurns ?? 12;
     this.autoContinue = options.autoContinue ?? true;
+    this.autoScaleTurns = options.autoScaleTurns ?? false;
+    this.effectiveMaxTurns = this.maxTurns;
     this.roundRobinCursor = 0;
 
     /** @type {string[]} */
@@ -112,6 +115,9 @@ export class TurnRouter {
     this.consecutivePasses = 0;
     this.finished = false;
     this.lastSpeakerId = null;
+    this.effectiveMaxTurns = this.autoScaleTurns
+      ? Math.min(30, Math.max(this.maxTurns, enabled.length + 1))
+      : this.maxTurns;
 
     if (enabled.length === 0) {
       this.finished = true;
@@ -146,7 +152,7 @@ export class TurnRouter {
     if (this.finished) return null;
     const enabled = agents.filter((a) => a.enabled !== false);
     if (enabled.length === 0) return null;
-    if (this.turnCount >= this.maxTurns) return null;
+    if (this.turnCount >= this.effectiveMaxTurns) return null;
     if (this.consecutivePasses >= enabled.length) return null;
 
     const byId = new Map(enabled.map((a) => [a.id, a]));
@@ -195,7 +201,7 @@ export class TurnRouter {
     this.consecutivePasses = 0;
     this.turnCount += 1;
 
-    if (this.turnCount >= this.maxTurns) {
+    if (this.turnCount >= this.effectiveMaxTurns) {
       this.queue = [];
       this.finished = true;
       return;

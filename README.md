@@ -9,7 +9,7 @@
 <p>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D20-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js >= 20" /></a>
   <img src="https://img.shields.io/badge/dependencies-0-26A5E4?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/tests-19%2F19%20passing-10B981?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/tests-23%2F23%20passing-10B981?style=flat-square" alt="Tests Passing" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-8B5CF6?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/languages-12-F59E0B?style=flat-square" alt="12 Languages" />
   <a href="https://github.com/sovit79/telegram-agent-live-chat"><img src="https://img.shields.io/github/stars/sovit79/telegram-agent-live-chat?style=flat-square&logo=github" alt="GitHub Stars" /></a>
@@ -112,9 +112,15 @@ node bin/cli.mjs
 
 ---
 
-## 🎯 Non-Interactive 1-Command Connect
+## 🎯 Non-Interactive 1-Command Connect & Offline Auto-Import
 
-Wire up all bots in a single command (or hand [`AGENT_SETUP.md`](./AGENT_SETUP.md) to your AI coding agent):
+Already have **Hermes (`~/.hermes`)** and **OpenClaw (`~/.openclaw`)** bots configured on your machine? One command discovers **all** of them directly from disk (even if OpenClaw's gateway is `503`), filters to members of your group, enables Zero-Conflict Relay Mode (`180s` timeout + auto-scaled turns), and checks them in:
+
+```bash
+node bin/cli.mjs auto --chat -1001234567890
+```
+
+Or wire up specific bots manually via `connect` (or hand [`AGENT_SETUP.md`](./AGENT_SETUP.md) to your AI coding agent):
 
 ```bash
 node bin/cli.mjs connect \

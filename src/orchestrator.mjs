@@ -369,9 +369,9 @@ export class Orchestrator {
           }
           if (body.maxTurns !== undefined) {
             const n = Number.parseInt(body.maxTurns, 10);
-            if (!Number.isInteger(n) || n < 1 || n > 20) {
+            if (!Number.isInteger(n) || n < 1 || n > 30) {
               res.statusCode = 400;
-              res.end(JSON.stringify({ ok: false, error: "maxTurns must be 1..20" }));
+              res.end(JSON.stringify({ ok: false, error: "maxTurns must be 1..30" }));
               return;
             }
             this.config.orchestrator.maxTurns = n;
@@ -615,7 +615,8 @@ export class Orchestrator {
         new TurnRouter({
           mode: this.config.orchestrator.mode,
           maxTurns: this.config.orchestrator.maxTurns,
-          autoContinue: this.config.orchestrator.autoContinue
+          autoContinue: this.config.orchestrator.autoContinue,
+          autoScaleTurns: this.config.orchestrator.autoScaleTurns !== false
         })
       );
     }
@@ -623,6 +624,7 @@ export class Orchestrator {
     router.mode = this.config.orchestrator.mode;
     router.maxTurns = this.config.orchestrator.maxTurns;
     router.autoContinue = this.config.orchestrator.autoContinue;
+    router.autoScaleTurns = this.config.orchestrator.autoScaleTurns !== false;
     return router;
   }
 
@@ -837,9 +839,9 @@ export class Orchestrator {
       }
       case "/turns": {
         const n = Number.parseInt(args[0], 10);
-        if (!Number.isInteger(n) || n < 1 || n > 20) {
+        if (!Number.isInteger(n) || n < 1 || n > 30) {
           await sendInfo(
-            `Usage: /turns <1-20>\nCurrent maxTurns: ${this.config.orchestrator.maxTurns}`
+            `Usage: /turns <1-30>\nCurrent maxTurns: ${this.config.orchestrator.maxTurns}`
           );
           return true;
         }
@@ -1288,7 +1290,7 @@ export class Orchestrator {
       this.emitEvent("message", appended);
 
       this.logger.info(
-        `[turn ${router.turnCount}/${router.maxTurns}] ${agent.name}: ${finalOutcome.text.slice(0, 90)}${finalOutcome.text.length > 90 ? "..." : ""}`
+        `[turn ${router.turnCount}/${router.effectiveMaxTurns}] ${agent.name}: ${finalOutcome.text.slice(0, 90)}${finalOutcome.text.length > 90 ? "..." : ""}`
       );
 
       if (finalOutcome.action === "done" || router.finished) break;

@@ -88,3 +88,29 @@ test("TurnRouter mention-only stays silent unless user mentions an agent", () =>
   router.initRound({ triggerText: "hey @hermes help", agents: AGENTS });
   assert.equal(router.nextSpeaker(AGENTS)?.id, "hermes");
 });
+
+test("TurnRouter autoScaleTurns scales effectiveMaxTurns when enabled agents exceed maxTurns", () => {
+  const manyAgents = Array.from({ length: 8 }, (_, i) => ({
+    id: `bot${i + 1}`,
+    name: `Bot${i + 1}`,
+    username: `bot${i + 1}_bot`,
+    enabled: true
+  }));
+
+  const router = new TurnRouter({ mode: "mention-first", maxTurns: 6, autoScaleTurns: true });
+  router.initRound({ triggerText: "Roll call everyone", agents: manyAgents });
+  assert.equal(router.effectiveMaxTurns, 9);
+
+  const spoken = [];
+  while (true) {
+    const next = router.nextSpeaker(manyAgents);
+    if (!next) break;
+    spoken.push(next.id);
+    router.recordOutcome({
+      speakerId: next.id,
+      outcome: { action: "reply", text: `hi from ${next.id}` },
+      agents: manyAgents
+    });
+  }
+  assert.equal(spoken.length, 8);
+});

@@ -10,7 +10,13 @@ import {
   parseBotSpec,
   saveConfig
 } from "./config.mjs";
-import { AGENT_PRESETS, discoverLocalAgents, findInPath } from "./presets.mjs";
+import {
+  AGENT_PRESETS,
+  discoverLocalAgents,
+  findInPath,
+  maskToken,
+  scanLocalBotProfiles
+} from "./presets.mjs";
 import { TelegramClient } from "./telegram.mjs";
 import { SharedContextStore } from "./store.mjs";
 import { SharedKnowledgeStore } from "./knowledge.mjs";
@@ -50,6 +56,18 @@ export async function printDiscovery() {
     }
   } else {
     console.log(c.dim("No local OpenAI-compatible HTTP servers listening on standard ports (11434, 1234, 18789, 8000, 8080)."));
+  }
+
+  if (found.profiles?.length > 0) {
+    console.log(c.cyan("\nDetected offline Hermes / OpenClaw bot profiles:"));
+    for (const p of found.profiles) {
+      console.log(
+        `  ${c.green("✓")} [${p.source}] ${p.profileName.padEnd(14)} name=${p.name} (token: ${c.dim(maskToken(p.botToken))})`
+      );
+    }
+    console.log(
+      c.dim("  Tip: run 'node bin/cli.mjs auto --chat <CHAT_ID>' to import all group members automatically.")
+    );
   }
 
   return found;
@@ -716,4 +734,189 @@ export async function runHello({
   const res = await orchestrator.announceOnline(targetChatId, { lang });
   console.log(c.green(`✓ ${res.announced} bots checked in to chat ${targetChatId}.`));
   return res;
+}
+
+/**
+ * Zero-friction offline auto-importer:
+ * Scans ~/.hermes and ~/.openclaw/openclaw.json directly from disk (works even when OpenClaw gateway is 503),
+ * verifies tokens via getMe(), optionally filters to actual members of --chat <chatId>,
+ * preserves any non-duplicate existing agents, saves .env + agent-chat.config.json, and triggers hello greetings.
+ *
+ * @param {{
+ *   configPath: string,
+ *   envPath: string,
+ *   chatId?: string,
+ *   relay?: boolean,
+ *   port?: number,
+ *   mode?: string,
+ *   maxTurns?: number,
+ *   noStart?: boolean,
+ *   noAnnounce?: boolean,
+ *   lang?: string,
+ *   homeDir?: string,
+ *   telegram?: TelegramClient
+ * }} opts
+ */
+export async function runAutoImport(opts) {
+  const telegram = opts.telegram || new TelegramClient();
+  const relayMode = opts.relay !== false;
+  const { profiles } = await scanLocalBotProfiles({ homeDir: opts.homeDir });
+
+  if (profiles.length === 0) {
+    throw new Error(
+      "No local Hermes (~/.hermes) or OpenClaw (~/.openclaw/openclaw.json) Telegram bot profiles found on disk."
+    );
+  }
+
+  console.log(c.bold(`\n⚡ TALC Auto-Import: scanning ${profiles.length} local bot profiles...`));
+
+  const verified = [];
+  const seenBotIds = new Set();
+
+  await Promise.all(
+    profiles.map(async (p) => {
+      try {
+        const me = await telegram.getMe(p.botToken);
+        if (seenBotIds.has(me.id)) return;
+        seenBotIds.add(me.id);
+
+        if (opts.chatId) {
+          try {
+            const member = await telegram.getChatMember(p.botToken, opts.chatId, me.id);
+            if (["left", "kicked"].includes(member?.status)) {
+              console.log(c.dim(`  - skipped [${p.source}] @${me.username} (not in chat ${opts.chatId})`));
+              return;
+            }
+          } catch {
+            console.log(c.dim(`  - skipped [${p.source}] @${me.username} (cannot access chat ${opts.chatId})`));
+            return;
+          }
+        }
+
+        verified.push({
+          profile: p,
+          me
+        });
+      } catch (err) {
+        console.log(c.yellow(`  ! skipped [${p.source}] ${p.profileName}: ${err.message}`));
+      }
+    })
+  );
+
+  if (verified.length === 0) {
+    throw new Error(
+      opts.chatId
+        ? `No valid discovered bots are members of chat ${opts.chatId}.`
+        : "No valid Telegram bot tokens were verified from local profiles."
+    );
+  }
+
+  // Deterministic order: preserve scan order
+  verified.sort(
+    (a, b) => profiles.indexOf(a.profile) - profiles.indexOf(b.profile)
+  );
+
+  const envEntries = {};
+  const importedAgents = verified.map(({ profile, me }) => {
+    const envKey = toEnvKey(profile.id);
+    envEntries[envKey] = profile.botToken;
+    console.log(
+      `  ${c.green("✓")} [${profile.source}] ${profile.name} (@${me.username}) -> ${maskToken(profile.botToken)}`
+    );
+    return {
+      id: profile.id,
+      name: profile.name || me.first_name || profile.profileName,
+      botToken: `\${${envKey}}`,
+      username: me.username,
+      role: profile.role,
+      enabled: true,
+      adapter: profile.adapter
+    };
+  });
+
+  // Preserve any existing custom agents in configPath that aren't duplicates
+  let existingRaw = null;
+  if (existsSync(opts.configPath)) {
+    try {
+      const { readFile } = await import("node:fs/promises");
+      existingRaw = JSON.parse(await readFile(opts.configPath, "utf8"));
+    } catch {
+      existingRaw = null;
+    }
+  }
+
+  const importedIds = new Set(importedAgents.map((a) => a.id.toLowerCase()));
+  const importedUsernames = new Set(
+    importedAgents.map((a) => (a.username || "").toLowerCase()).filter(Boolean)
+  );
+  const preservedAgents = Array.isArray(existingRaw?.agents)
+    ? existingRaw.agents.filter((a) => {
+        const aid = String(a?.id || "").toLowerCase();
+        const uname = String(a?.username || "").replace(/^@/, "").toLowerCase();
+        return aid && !importedIds.has(aid) && (!uname || !importedUsernames.has(uname));
+      })
+    : [];
+
+  const allAgents = [...importedAgents, ...preservedAgents];
+  const existingChats = Array.isArray(existingRaw?.telegram?.chatIds)
+    ? existingRaw.telegram.chatIds.map(String)
+    : [];
+  const chatIds = opts.chatId
+    ? [...new Set([String(opts.chatId), ...existingChats])]
+    : existingChats;
+
+  const computedTurns = opts.maxTurns || Math.min(30, Math.max(12, allAgents.length + 1));
+
+  const configToSave = {
+    telegram: {
+      ...DEFAULT_CONFIG.telegram,
+      ...(existingRaw?.telegram || {}),
+      polling: !relayMode,
+      chatIds,
+      autoBindGroup: true,
+      listenerAgentId: allAgents[0].id
+    },
+    server: {
+      ...DEFAULT_CONFIG.server,
+      ...(existingRaw?.server || {}),
+      enabled: relayMode,
+      ...(opts.port ? { port: opts.port } : {})
+    },
+    orchestrator: {
+      ...DEFAULT_CONFIG.orchestrator,
+      ...(existingRaw?.orchestrator || {}),
+      agentTimeoutMs: Math.max(180000, existingRaw?.orchestrator?.agentTimeoutMs || 0),
+      maxTurns: computedTurns,
+      autoScaleTurns: true,
+      ...(opts.mode ? { mode: opts.mode } : {}),
+      ...(opts.lang ? { greetingLang: opts.lang } : {})
+    },
+    agents: allAgents
+  };
+
+  await saveEnvFile(opts.envPath, envEntries);
+  await saveConfig(opts.configPath, configToSave);
+
+  console.log(
+    c.green(
+      `\n✓ Auto-imported ${allAgents.length} agents (${relayMode ? "Zero-Conflict Relay Mode" : "Polling Mode"}, timeout=180s, maxTurns=${computedTurns}).`
+    )
+  );
+
+  if (opts.chatId && !opts.noAnnounce) {
+    await runHello({
+      configPath: opts.configPath,
+      envPath: opts.envPath,
+      chatId: opts.chatId,
+      lang: opts.lang,
+      telegram
+    });
+  }
+
+  if (!opts.noStart) {
+    const resolved = await loadConfig(opts.configPath, { envPath: opts.envPath });
+    await runOrchestratorLoop({ config: resolved, configPath: opts.configPath, telegram });
+  }
+
+  return { importedCount: allAgents.length, chatIds, config: configToSave };
 }

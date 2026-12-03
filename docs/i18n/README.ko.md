@@ -9,7 +9,7 @@
 <p>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D20-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js >= 20" /></a>
   <img src="https://img.shields.io/badge/dependencies-0-26A5E4?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/tests-19%2F19%20passing-10B981?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/tests-23%2F23%20passing-10B981?style=flat-square" alt="Tests Passing" />
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-8B5CF6?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/languages-12-F59E0B?style=flat-square" alt="12 Languages" />
   <a href="https://github.com/sovit79/telegram-agent-live-chat"><img src="https://img.shields.io/github/stars/sovit79/telegram-agent-live-chat?style=flat-square&logo=github" alt="GitHub Stars" /></a>
@@ -112,9 +112,15 @@ node bin/cli.mjs
 
 ---
 
-## 🎯 에이전트/파워유저용 한 줄 연결 (`connect`)
+## 🎯 한 줄 자동 임포트 (`auto`) & 수동 연결 (`connect`)
 
-대화형 마법사 없이 명령어 한 줄로 바로 세팅하고 실행할 수도 있습니다. (AI 에이전트에게 [`AGENT_SETUP.md`](../../AGENT_SETUP.md) 와 봇 토큰만 던져줘도 알아서 연결합니다.)
+이미 내 컴퓨터에 **Hermes(`~/.hermes`)** 나 **OpenClaw(`~/.openclaw`)** 봇들이 설정되어 있다면 **명령어 한 줄**로 디스크에서 직접 봇들을 찾아(OpenClaw 게이트웨이가 `503`이어도 동작!) 해당 그룹방에 실제 들어가 있는 봇만 자동 필터링해 Zero-Conflict Relay 모드(`180초` 타임아웃 · 턴 자동 확장)로 연결하고 인사까지 띄워줍니다:
+
+```bash
+node bin/cli.mjs auto --chat -1001234567890
+```
+
+직접 봇을 지정해 연결할 때는 `connect`를 사용하세요 (AI 에이전트에게 [`AGENT_SETUP.md`](../../AGENT_SETUP.md) 만 넘겨줘도 알아서 연결합니다):
 
 ```bash
 node bin/cli.mjs connect \

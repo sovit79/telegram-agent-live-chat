@@ -8,6 +8,7 @@ import { loadConfig } from "../src/config.mjs";
 import { runDemo } from "../src/demo.mjs";
 import {
   printDiscovery,
+  runAutoImport,
   runDoctor,
   runHello,
   runInitWizard,
@@ -29,6 +30,7 @@ function parseArgs(argv) {
     noAnnounce: false,
     announce: false,
     relay: false,
+    polling: false,
     web: false
   };
   const positional = [];
@@ -67,6 +69,8 @@ function parseArgs(argv) {
       flags.announce = true;
     } else if (arg === "--relay") {
       flags.relay = true;
+    } else if (arg === "--polling") {
+      flags.polling = true;
     } else if (arg === "--web") {
       flags.web = true;
     } else if (!arg.startsWith("-")) {
@@ -87,6 +91,7 @@ Usage:
 
 Commands:
   up (default)   Start orchestrator (interactive wizard if config missing & TTY attached)
+  auto           Auto-import ALL local Hermes & OpenClaw bots from disk (works even if OpenClaw gateway is 503)
   init           Interactive Auto-Connect Wizard (discovers local agents & verifies bots)
   connect        One-command non-interactive setup & start via --bot flags
   hello          Have every active bot post a friendly online check-in greeting to the group
@@ -99,8 +104,9 @@ Commands:
 
 Options:
   --bot <spec>   Agent spec: <id>:<telegram_token>:<cli|openai|http|mock>[:<target>] (repeatable)
-  --chat <id>    Telegram group chat ID (optional; auto-binds first group if omitted)
-  --relay        Zero-Conflict Relay Mode (polling OFF + local HTTP /incoming; safe with Hermes/OpenClaw gateways)
+  --chat <id>    Telegram group chat ID (auto-filters 'auto' bots to group members)
+  --relay        Zero-Conflict Relay Mode (polling OFF + local HTTP /incoming; default for 'auto')
+  --polling      Force Telegram getUpdates polling ON during 'auto'
   --web          Enable Mission Control Web Dashboard (http://127.0.0.1:4789/) even in polling mode
   --port <n>     Local HTTP relay & dashboard port (default: 4789)
   --from <name>  Speaker display name for 'say' (default: User)
@@ -108,7 +114,7 @@ Options:
   --announce     With 'up', have every bot say hello on startup
   --no-announce  With 'connect --chat', skip automatic online check-in greetings
   --mode <m>     mention-first (default) | round-robin | mention-only
-  --turns <n>    Max turns per user message (default: 6)
+  --turns <n>    Max turns per user message (default: 12, auto-scales up to 30)
   --config <p>   Config file path (default: ./agent-chat.config.json)
   --env <p>      Env file path (default: ./.env)
   --once <text>  Run a single demo prompt non-interactively
@@ -118,6 +124,7 @@ Options:
 
 Examples:
   node bin/cli.mjs
+  node bin/cli.mjs auto --chat -100123456 --no-start
   node bin/cli.mjs demo --once "API 설계 리뷰해줘"
   node bin/cli.mjs connect --relay --chat -100123456 --no-start \\
     --bot openclaw:123456:ABC:cli:openclaw \\
@@ -156,6 +163,21 @@ async function main() {
 
     case "init":
       await runInitWizard({ configPath, envPath });
+      break;
+
+    case "auto":
+      await runAutoImport({
+        configPath,
+        envPath,
+        chatId: flags.chat,
+        relay: flags.polling ? false : true,
+        port: flags.port,
+        mode: flags.mode,
+        maxTurns: flags.turns,
+        noStart: flags.noStart,
+        noAnnounce: flags.noAnnounce,
+        lang: flags.lang
+      });
       break;
 
     case "connect":

@@ -23,10 +23,11 @@ export const DEFAULT_CONFIG = {
   },
   orchestrator: {
     mode: "mention-first", // "mention-first" | "round-robin" | "mention-only"
-    maxTurns: 6,
+    maxTurns: 12,
+    autoScaleTurns: true,
     cooldownMs: 600,
     contextWindow: 30,
-    agentTimeoutMs: 60000,
+    agentTimeoutMs: 180000,
     autoContinue: true,
     allowHumanInterrupt: true,
     dedupReplies: true,
