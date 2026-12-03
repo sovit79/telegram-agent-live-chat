@@ -5,12 +5,19 @@ import { interpolateEnv, loadEnvFile } from "./env.mjs";
 
 export const DEFAULT_CONFIG = {
   telegram: {
+    polling: true, // Set false for Zero-Conflict Relay Mode when existing gateways poll Telegram
     chatIds: [],
     autoBindGroup: true,
     listenerAgentId: null,
     pollTimeoutSec: 25,
     dropPendingUpdates: true,
     replyToPrevious: false
+  },
+  server: {
+    enabled: false, // Auto-enabled when telegram.polling === false
+    host: "127.0.0.1",
+    port: 4789,
+    dedupWindowMs: 4000
   },
   orchestrator: {
     mode: "mention-first", // "mention-first" | "round-robin" | "mention-only"
@@ -37,9 +44,15 @@ export function normalizeConfig(raw) {
   const telegram = {
     ...DEFAULT_CONFIG.telegram,
     ...(cfg.telegram || {}),
+    polling: cfg.telegram?.polling !== false,
     chatIds: Array.isArray(cfg.telegram?.chatIds)
       ? cfg.telegram.chatIds.map((id) => String(id))
       : []
+  };
+  const server = {
+    ...DEFAULT_CONFIG.server,
+    ...(cfg.server || {}),
+    enabled: Boolean(cfg.server?.enabled ?? telegram.polling === false)
   };
   const orchestrator = {
     ...DEFAULT_CONFIG.orchestrator,
@@ -57,7 +70,7 @@ export function normalizeConfig(raw) {
       }))
     : [];
 
-  return { telegram, orchestrator, agents };
+  return { telegram, server, orchestrator, agents };
 }
 
 /**

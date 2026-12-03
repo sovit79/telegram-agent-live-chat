@@ -17,6 +17,7 @@ const TOKENS = {
 function createMockTelegramServer() {
   const sentMessages = [];
   const chatActions = [];
+  const calledMethods = [];
   let nextMsgId = 100;
 
   const botsByToken = new Map([
@@ -37,6 +38,7 @@ function createMockTelegramServer() {
         return;
       }
       const [, token, method] = m;
+      calledMethods.push(method);
       const body = raw ? JSON.parse(raw) : {};
       const bot = botsByToken.get(token);
       if (!bot) {
@@ -79,7 +81,7 @@ function createMockTelegramServer() {
     });
   });
 
-  return { server, sentMessages, chatActions };
+  return { server, sentMessages, chatActions, calledMethods };
 }
 
 test("Orchestrator routes sequential multi-agent conversation, mentions, PASS suppression, and commands", async () => {
@@ -243,6 +245,129 @@ test("Orchestrator routes sequential multi-agent conversation, mentions, PASS su
     assert.equal(cleared.length, 0);
   } finally {
     orchestrator.stop();
+    await new Promise((resolve) => mockTg.server.close(resolve));
+  }
+});
+
+test("Zero-Conflict Relay Mode never calls getUpdates/deleteWebhook, serves HTTP /incoming, and deduplicates triggers", async () => {
+  const mockTg = createMockTelegramServer();
+  await new Promise((resolve) => mockTg.server.listen(0, "127.0.0.1", resolve));
+  const addr = mockTg.server.address();
+  const telegram = new TelegramClient({ apiBase: `http://127.0.0.1:${addr.port}` });
+
+  const config = {
+    telegram: {
+      polling: false,
+      chatIds: ["-100777"],
+      autoBindGroup: false,
+      listenerAgentId: "openclaw",
+      dropPendingUpdates: true,
+      replyToPrevious: false
+    },
+    server: {
+      enabled: true,
+      host: "127.0.0.1",
+      port: 0,
+      dedupWindowMs: 4000
+    },
+    orchestrator: {
+      mode: "mention-first",
+      maxTurns: 4,
+      cooldownMs: 0,
+      contextWindow: 30,
+      agentTimeoutMs: 5000,
+      autoContinue: true,
+      allowHumanInterrupt: true
+    },
+    agents: [
+      {
+        id: "openclaw",
+        name: "OpenClaw",
+        botToken: TOKENS.openclaw,
+        role: "Coordinator",
+        enabled: true,
+        adapter: {
+          type: "mock",
+          delayMs: 0,
+          scriptedReplies: ["Relay works! @hermes_bot check this."]
+        }
+      },
+      {
+        id: "hermes",
+        name: "Hermes",
+        botToken: TOKENS.hermes,
+        role: "Reviewer",
+        enabled: true,
+        adapter: {
+          type: "mock",
+          delayMs: 0,
+          scriptedReplies: ["Confirmed with zero polling conflict. [DONE]"]
+        }
+      }
+    ]
+  };
+
+  const store = new SharedContextStore({ historyDir: null, contextWindow: 30 });
+  const silentLogger = { info: () => {}, warn: () => {}, error: () => {} };
+  const orchestrator = new Orchestrator({
+    config,
+    telegram,
+    store,
+    logger: silentLogger
+  });
+
+  try {
+    await orchestrator.initBots();
+    const { host, port } = await orchestrator.startHttpServer();
+    const base = `http://${host}:${port}`;
+
+    // 1. Neither getUpdates nor deleteWebhook was called
+    assert.equal(mockTg.calledMethods.includes("getUpdates"), false);
+    assert.equal(mockTg.calledMethods.includes("deleteWebhook"), false);
+
+    // 2. GET /health reflects polling: false
+    const healthRes = await fetch(`${base}/health`);
+    const health = await healthRes.json();
+    assert.equal(health.ok, true);
+    assert.equal(health.polling, false);
+
+    // 3. POST /incoming triggers full multi-agent round using wait: true
+    const incomingRes = await fetch(`${base}/incoming`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chatId: "-100777",
+        from: "usdt",
+        text: "Start HQ discussion",
+        wait: true
+      })
+    });
+    const incomingJson = await incomingRes.json();
+    assert.equal(incomingJson.ok, true);
+    assert.equal(incomingJson.turns, 2);
+
+    assert.equal(mockTg.sentMessages.length, 2);
+    assert.equal(mockTg.sentMessages[0].token, TOKENS.openclaw);
+    assert.equal(mockTg.sentMessages[1].token, TOKENS.hermes);
+
+    // 4. Duplicate POST /incoming from a second gateway within dedupWindowMs is deduped cleanly
+    const dupRes = await fetch(`${base}/incoming`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chatId: "-100777",
+        from: "usdt",
+        text: "Start HQ discussion",
+        wait: true
+      })
+    });
+    const dupJson = await dupRes.json();
+    assert.equal(dupJson.ok, true);
+    assert.equal(dupJson.deduped, true);
+    assert.equal(mockTg.sentMessages.length, 2);
+  } finally {
+    orchestrator.stop();
+    await orchestrator.stopHttpServer();
     await new Promise((resolve) => mockTg.server.close(resolve));
   }
 });

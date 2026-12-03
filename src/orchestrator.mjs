@@ -1,3 +1,4 @@
+import http from "node:http";
 import { runAgentTurn } from "./adapters/index.mjs";
 import { buildSystemPrompt, buildUserPrompt } from "./prompt.mjs";
 import { parseControlTokens, TurnRouter } from "./router.mjs";
@@ -34,10 +35,14 @@ export class Orchestrator {
     this.running = false;
     /** @type {AbortController | null} */
     this.pollAbort = null;
+    /** @type {http.Server | null} */
+    this.httpServer = null;
     /** @type {Map<string, AbortController>} */
     this.activeRounds = new Map();
     /** @type {Map<string, TurnRouter>} */
     this.chatRouters = new Map();
+    /** @type {Map<string, number>} */
+    this.recentTriggers = new Map();
     /** @type {any} */
     this.listenerAgent = null;
     this.updateOffset = undefined;
@@ -78,32 +83,188 @@ export class Orchestrator {
       throw new Error("Listener agent is missing a valid Telegram botToken.");
     }
 
-    if (this.listenerAgent.canReadAllGroupMessages === false) {
-      this.logger.warn(
-        `[warn] Listener bot @${this.listenerAgent.username || this.listenerAgent.id} has Privacy Mode ON. ` +
-          `To see normal group messages without @mentions, disable Privacy Mode in @BotFather (/setprivacy -> Disable) or make this bot a Group Admin.`
-      );
-    }
+    const pollingEnabled = this.config.telegram.polling !== false;
+    if (pollingEnabled) {
+      if (this.listenerAgent.canReadAllGroupMessages === false) {
+        this.logger.warn(
+          `[warn] Listener bot @${this.listenerAgent.username || this.listenerAgent.id} has Privacy Mode ON. ` +
+            `To see normal group messages without @mentions, disable Privacy Mode in @BotFather (/setprivacy -> Disable) or make this bot a Group Admin.`
+        );
+      }
 
-    await this.telegram
-      .deleteWebhook(this.listenerAgent.botToken, {
-        dropPendingUpdates: Boolean(this.config.telegram.dropPendingUpdates)
-      })
-      .catch((err) => {
-        this.logger.warn(`[warn] deleteWebhook failed: ${err.message}`);
-      });
+      await this.telegram
+        .deleteWebhook(this.listenerAgent.botToken, {
+          dropPendingUpdates: Boolean(this.config.telegram.dropPendingUpdates)
+        })
+        .catch((err) => {
+          this.logger.warn(`[warn] deleteWebhook failed: ${err.message}`);
+        });
+    }
 
     return this.listenerAgent;
   }
 
   /**
-   * Start long-polling loop until stop() is called.
+   * Start the optional local HTTP relay server (/health, /incoming, /stop).
+   * @returns {Promise<{ host: string, port: number }>}
+   */
+  async startHttpServer() {
+    if (this.httpServer) {
+      const addr = this.httpServer.address();
+      return {
+        host: this.config.server?.host || "127.0.0.1",
+        port: typeof addr === "object" && addr ? addr.port : this.config.server?.port || 4789
+      };
+    }
+
+    const host = this.config.server?.host || "127.0.0.1";
+    const port = this.config.server?.port ?? 4789;
+
+    this.httpServer = http.createServer(async (req, res) => {
+      res.setHeader("Content-Type", "application/json");
+      const urlPath = (req.url || "/").split("?")[0];
+
+      if (req.method === "GET" && urlPath === "/health") {
+        res.end(
+          JSON.stringify({
+            ok: true,
+            polling: this.config.telegram.polling !== false,
+            mode: this.config.orchestrator.mode,
+            maxTurns: this.config.orchestrator.maxTurns,
+            agents: this.config.agents.map((a) => ({
+              id: a.id,
+              name: a.name,
+              username: a.username,
+              enabled: a.enabled !== false
+            }))
+          })
+        );
+        return;
+      }
+
+      if (req.method === "POST" && (urlPath === "/incoming" || urlPath === "/stop")) {
+        let raw = "";
+        for await (const chunk of req) {
+          raw += chunk;
+          if (raw.length > 1024 * 1024) {
+            res.statusCode = 413;
+            res.end(JSON.stringify({ ok: false, error: "Payload too large" }));
+            return;
+          }
+        }
+
+        let body = {};
+        try {
+          body = raw ? JSON.parse(raw) : {};
+        } catch {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, error: "Invalid JSON body" }));
+          return;
+        }
+
+        if (urlPath === "/stop") {
+          const cid = String(body.chatId || this.config.telegram.chatIds?.[0] || "");
+          const active = cid ? this.activeRounds.get(cid) : null;
+          if (active) {
+            active.abort();
+            this.activeRounds.delete(cid);
+          }
+          res.end(JSON.stringify({ ok: true, stopped: Boolean(active) }));
+          return;
+        }
+
+        const chatId = String(body.chatId || this.config.telegram.chatIds?.[0] || "").trim();
+        const text = String(body.text || "").trim();
+        if (!chatId || !text) {
+          res.statusCode = 400;
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: "Both chatId (or configured telegram.chatIds[0]) and text are required."
+            })
+          );
+          return;
+        }
+
+        try {
+          const result = await this.triggerMessage({
+            chatId,
+            text,
+            from: body.from || "User",
+            username: body.username,
+            messageId: body.messageId,
+            wait: Boolean(body.wait)
+          });
+          res.end(JSON.stringify(result));
+        } catch (err) {
+          res.statusCode = 500;
+          res.end(JSON.stringify({ ok: false, error: err.message }));
+        }
+        return;
+      }
+
+      res.statusCode = 404;
+      res.end(JSON.stringify({ ok: false, error: "Not found" }));
+    });
+
+    await new Promise((resolve, reject) => {
+      this.httpServer.once("error", reject);
+      this.httpServer.listen(port, host, () => {
+        this.httpServer.removeListener("error", reject);
+        resolve();
+      });
+    });
+
+    const addr = this.httpServer.address();
+    const boundPort = typeof addr === "object" && addr ? addr.port : port;
+    return { host, port: boundPort };
+  }
+
+  /**
+   * Close the local HTTP relay server if running.
+   */
+  async stopHttpServer() {
+    if (!this.httpServer) return;
+    const srv = this.httpServer;
+    this.httpServer = null;
+    await new Promise((resolve) => srv.close(() => resolve()));
+  }
+
+  /**
+   * Start orchestrator: HTTP relay server (if enabled or polling=false) and optional Telegram polling.
    */
   async start() {
     if (this.running) return;
     await this.initBots();
     this.running = true;
     this.pollAbort = new AbortController();
+
+    const pollingEnabled = this.config.telegram.polling !== false;
+    const serverEnabled = Boolean(this.config.server?.enabled || !pollingEnabled);
+
+    if (serverEnabled) {
+      const { host, port } = await this.startHttpServer();
+      this.logger.info(
+        `[relay] Zero-Conflict HTTP Relay listening at http://${host}:${port}/incoming ` +
+          `(polling=${pollingEnabled ? "on" : "off"}, mode=${this.config.orchestrator.mode}, ` +
+          `maxTurns=${this.config.orchestrator.maxTurns})`
+      );
+    }
+
+    if (!pollingEnabled) {
+      this.logger.info(
+        `[ready] Running in Zero-Conflict Relay Mode (no getUpdates polling). ` +
+          `POST /incoming or run 'node bin/cli.mjs say "<message>"' to trigger bot-to-bot chat.`
+      );
+      await new Promise((resolve) => {
+        if (!this.running || this.pollAbort.signal.aborted) {
+          resolve();
+          return;
+        }
+        this.pollAbort.signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+      return;
+    }
 
     this.logger.info(
       `[ready] Listening via @${this.listenerAgent.username || this.listenerAgent.id} ` +
@@ -112,6 +273,7 @@ export class Orchestrator {
     );
 
     let backoffMs = 1000;
+    let warned409 = false;
     while (this.running) {
       try {
         const updates = await this.telegram.getUpdates(this.listenerAgent.botToken, {
@@ -120,6 +282,7 @@ export class Orchestrator {
           signal: this.pollAbort.signal
         });
         backoffMs = 1000;
+        warned409 = false;
 
         for (const update of updates) {
           this.updateOffset = update.update_id + 1;
@@ -127,6 +290,17 @@ export class Orchestrator {
         }
       } catch (err) {
         if (!this.running || this.pollAbort.signal.aborted) break;
+        if (err?.statusCode === 409) {
+          if (!warned409) {
+            warned409 = true;
+            this.logger.warn(
+              `[conflict 409] Another gateway (e.g. Hermes/OpenClaw) is already polling @${this.listenerAgent.username || this.listenerAgent.id}. ` +
+                `You do NOT need a new BotFather token: run with '--relay' (telegram.polling: false) or 'node bin/cli.mjs say "<message>"'.`
+            );
+          }
+          await sleep(5000);
+          continue;
+        }
         this.logger.error(`[poll error] ${err.message} (retrying in ${backoffMs}ms)`);
         await sleep(backoffMs);
         backoffMs = Math.min(backoffMs * 2, 15000);
@@ -135,7 +309,7 @@ export class Orchestrator {
   }
 
   /**
-   * Stop polling and abort all active agent rounds.
+   * Stop polling, HTTP relay server, and abort all active agent rounds.
    */
   stop() {
     this.running = false;
@@ -147,6 +321,7 @@ export class Orchestrator {
       controller.abort();
     }
     this.activeRounds.clear();
+    void this.stopHttpServer();
   }
 
   /**
@@ -168,6 +343,108 @@ export class Orchestrator {
     router.maxTurns = this.config.orchestrator.maxTurns;
     router.autoContinue = this.config.orchestrator.autoContinue;
     return router;
+  }
+
+  /**
+   * Check & record deduplication key for incoming triggers within dedupWindowMs.
+   * @param {string} chatId
+   * @param {string} text
+   * @returns {boolean} true if duplicate within window
+   */
+  _isDuplicateTrigger(chatId, text) {
+    const windowMs = this.config.server?.dedupWindowMs ?? 4000;
+    if (windowMs <= 0) return false;
+
+    const now = Date.now();
+    for (const [k, ts] of this.recentTriggers.entries()) {
+      if (now - ts > windowMs) this.recentTriggers.delete(k);
+    }
+
+    const key = `${chatId}::${text.trim()}`;
+    const prevTs = this.recentTriggers.get(key);
+    if (prevTs && now - prevTs <= windowMs) {
+      return true;
+    }
+    this.recentTriggers.set(key, now);
+    return false;
+  }
+
+  /**
+   * Trigger a discussion round (or slash command) from either Telegram polling, HTTP /incoming, or CLI `say`.
+   * @param {{
+   *   chatId: string | number,
+   *   text: string,
+   *   from?: string,
+   *   username?: string,
+   *   messageId?: number,
+   *   wait?: boolean
+   * }} params
+   */
+  async triggerMessage({ chatId, text, from = "User", username, messageId, wait = false }) {
+    const cid = String(chatId);
+    const trimmed = String(text || "").trim();
+    if (!trimmed) {
+      return { ok: true, skipped: true, reason: "empty" };
+    }
+
+    if (this._isDuplicateTrigger(cid, trimmed)) {
+      return { ok: true, deduped: true };
+    }
+
+    if (trimmed.startsWith("/")) {
+      const handled = await this.handleCommand(
+        { chat: { id: cid }, message_id: messageId },
+        trimmed
+      );
+      if (handled) {
+        return { ok: true, command: true };
+      }
+    }
+
+    await this.store.append(cid, {
+      speaker: from,
+      username: username || undefined,
+      role: "user",
+      agentId: null,
+      text: trimmed,
+      telegramMessageId: messageId ?? null
+    });
+
+    const existingRound = this.activeRounds.get(cid);
+    if (existingRound) {
+      if (!this.config.orchestrator.allowHumanInterrupt) {
+        return { ok: true, skipped: true, reason: "busy" };
+      }
+      existingRound.abort();
+      this.activeRounds.delete(cid);
+    }
+
+    const roundController = new AbortController();
+    this.activeRounds.set(cid, roundController);
+
+    const roundPromise = this.runRound({
+      chatId: cid,
+      triggerText: trimmed,
+      replyToMessageId: messageId,
+      signal: roundController.signal
+    }).finally(() => {
+      if (this.activeRounds.get(cid) === roundController) {
+        this.activeRounds.delete(cid);
+      }
+    });
+
+    if (wait) {
+      const turns = await roundPromise;
+      return { ok: true, turns };
+    }
+
+    roundPromise.catch((err) => {
+      if (!roundController.signal.aborted) {
+        this.logger.error(`[round error] ${err.message}`);
+      }
+    });
+
+    return { ok: true, started: true };
   }
 
   /**
@@ -205,55 +482,19 @@ export class Orchestrator {
       return;
     }
 
-    if (text.startsWith("/")) {
-      const handled = await this.handleCommand(msg, text);
-      if (handled) return;
-    }
-
     const speakerName =
       [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(" ") ||
       msg.from?.username ||
       "User";
 
-    await this.store.append(chatId, {
-      speaker: speakerName,
-      username: msg.from?.username || undefined,
-      role: "user",
-      agentId: null,
-      text,
-      telegramMessageId: msg.message_id
-    });
-
-    // Interrupt an in-progress round in the same chat if human chimes in
-    const existingRound = this.activeRounds.get(chatId);
-    if (existingRound) {
-      if (!this.config.orchestrator.allowHumanInterrupt) {
-        return;
-      }
-      existingRound.abort();
-      this.activeRounds.delete(chatId);
-    }
-
-    const roundController = new AbortController();
-    this.activeRounds.set(chatId, roundController);
-
-    // Run discussion round asynchronously so polling remains responsive (e.g. /stop or new human message)
-    this.runRound({
+    await this.triggerMessage({
       chatId,
-      triggerText: text,
-      replyToMessageId: msg.message_id,
-      signal: roundController.signal
-    })
-      .catch((err) => {
-        if (!roundController.signal.aborted) {
-          this.logger.error(`[round error] ${err.message}`);
-        }
-      })
-      .finally(() => {
-        if (this.activeRounds.get(chatId) === roundController) {
-          this.activeRounds.delete(chatId);
-        }
-      });
+      text,
+      from: speakerName,
+      username: msg.from?.username || undefined,
+      messageId: msg.message_id,
+      wait: false
+    });
   }
 
   /**
@@ -497,5 +738,6 @@ export class Orchestrator {
         await sleep(cooldownMs);
       }
     }
+    return router.turnCount;
   }
 }

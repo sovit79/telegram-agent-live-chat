@@ -398,6 +398,8 @@ export async function runInitWizard({ configPath, envPath, telegram = new Telegr
  *   chatId?: string,
  *   mode?: string,
  *   maxTurns?: number,
+ *   relay?: boolean,
+ *   port?: number,
  *   configPath: string,
  *   envPath: string,
  *   noStart?: boolean,
@@ -431,12 +433,19 @@ export async function runQuickConnect(opts) {
     });
   }
 
+  const relayMode = Boolean(opts.relay);
   const configToSave = {
     telegram: {
       ...DEFAULT_CONFIG.telegram,
+      polling: !relayMode,
       chatIds: opts.chatId ? [String(opts.chatId)] : [],
       autoBindGroup: true,
       listenerAgentId: agents[0].id
+    },
+    server: {
+      ...DEFAULT_CONFIG.server,
+      enabled: relayMode,
+      ...(opts.port ? { port: opts.port } : {})
     },
     orchestrator: {
       ...DEFAULT_CONFIG.orchestrator,
@@ -449,7 +458,11 @@ export async function runQuickConnect(opts) {
   await saveEnvFile(opts.envPath, envEntries);
   await saveConfig(opts.configPath, configToSave);
 
-  console.log(c.green(`✓ Connected ${agents.length} bots and saved ${path.basename(opts.configPath)} & ${path.basename(opts.envPath)}.`));
+  console.log(
+    c.green(
+      `✓ Connected ${agents.length} bots (${relayMode ? "Zero-Conflict Relay Mode" : "Polling Mode"}) and saved ${path.basename(opts.configPath)} & ${path.basename(opts.envPath)}.`
+    )
+  );
 
   if (!opts.noStart) {
     const resolved = await loadConfig(opts.configPath, { envPath: opts.envPath });
@@ -462,17 +475,21 @@ export async function runQuickConnect(opts) {
  * @param {{ configPath: string, envPath: string, telegram?: TelegramClient }} opts
  */
 export async function runDoctor({ configPath, envPath, telegram = new TelegramClient() }) {
-  console.log(c.bold("\n🩺 agent-live-chat Doctor"));
+  console.log(c.bold("\n🩺 telegram-agent-live-chat Doctor"));
   const nodeMajor = Number.parseInt(process.versions.node.split(".")[0], 10);
   console.log(`  ${nodeMajor >= 20 ? c.green("✓") : c.red("✗")} Node.js ${process.versions.node}`);
 
   if (!existsSync(configPath)) {
-    console.log(`  ${c.red("✗")} Config missing: ${configPath} (run 'agent-live-chat init')`);
+    console.log(`  ${c.red("✗")} Config missing: ${configPath} (run 'node bin/cli.mjs init' or 'connect --relay')`);
     return false;
   }
 
   const config = await loadConfig(configPath, { envPath });
-  console.log(`  ${c.green("✓")} Config loaded (${config.agents.length} agents, mode=${config.orchestrator.mode})`);
+  const pollingEnabled = config.telegram.polling !== false;
+  console.log(
+    `  ${c.green("✓")} Config loaded (${config.agents.length} agents, mode=${config.orchestrator.mode}, ` +
+      `${pollingEnabled ? "polling=ON" : "Zero-Conflict Relay (polling=OFF — no extra listener bot needed)"})`
+  );
 
   let allOk = true;
   const listenerId = config.telegram.listenerAgentId || config.agents[0]?.id;
@@ -482,9 +499,9 @@ export async function runDoctor({ configPath, envPath, telegram = new TelegramCl
       const me = await telegram.getMe(agent.botToken);
       const isListener = agent.id === listenerId;
       console.log(`  ${c.green("✓")} Bot @${me.username} (${agent.id}) reachable`);
-      if (isListener && !me.can_read_all_group_messages) {
+      if (pollingEnabled && isListener && !me.can_read_all_group_messages) {
         console.log(
-          `    ${c.yellow("⚠️")} Listener bot has Privacy Mode ON — make it Group Admin or disable via @BotFather (/setprivacy)`
+          `    ${c.yellow("⚠️")} Listener bot has Privacy Mode ON — make it Group Admin, disable via @BotFather (/setprivacy), or switch to '--relay' mode.`
         );
       }
       for (const chatId of config.telegram.chatIds || []) {
@@ -562,11 +579,63 @@ export async function runOrchestratorLoop({ config, configPath, telegram = new T
   });
 
   const shutdown = () => {
-    console.log("\nShutting down agent-live-chat...");
+    console.log("\nShutting down telegram-agent-live-chat...");
     orchestrator.stop();
   };
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
 
   await orchestrator.start();
+}
+
+/**
+ * Trigger one multi-agent conversation round directly into a Telegram group without polling.
+ * Never conflicts with existing Hermes / OpenClaw gateways.
+ * @param {{
+ *   configPath: string,
+ *   envPath: string,
+ *   chatId?: string,
+ *   text: string,
+ *   from?: string,
+ *   telegram?: TelegramClient
+ * }} opts
+ */
+export async function runSay({
+  configPath,
+  envPath,
+  chatId,
+  text,
+  from = "User",
+  telegram = new TelegramClient()
+}) {
+  if (!text || !text.trim()) {
+    throw new Error('Message text is required: node bin/cli.mjs say --chat <chat_id> "Your prompt"');
+  }
+
+  const config = await loadConfig(configPath, { envPath });
+  config.telegram.polling = false;
+  config.server = { ...(config.server || {}), enabled: false };
+
+  const targetChatId = String(chatId || config.telegram.chatIds?.[0] || "").trim();
+  if (!targetChatId) {
+    throw new Error("No target chat ID. Pass --chat <chat_id> or configure telegram.chatIds[0].");
+  }
+
+  const historyDir = config.orchestrator.historyDir
+    ? path.resolve(path.dirname(configPath), config.orchestrator.historyDir)
+    : null;
+  const store = new SharedContextStore({
+    historyDir,
+    contextWindow: config.orchestrator.contextWindow
+  });
+
+  const orchestrator = new Orchestrator({ config, telegram, store });
+  await orchestrator.initBots();
+  const result = await orchestrator.triggerMessage({
+    chatId: targetChatId,
+    text: text.trim(),
+    from,
+    wait: true
+  });
+  console.log(c.green(`✓ Completed round in chat ${targetChatId} (${result.turns ?? 0} turns).`));
 }

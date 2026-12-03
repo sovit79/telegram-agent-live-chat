@@ -1,38 +1,63 @@
 # 🤖 AI Agent Self-Setup Guide (`AGENT_SETUP.md`)
 
-If a user gives you **`sovit79/telegram-agent-live-chat`** and asks you to connect their AI bots in a Telegram group, follow these exact steps:
+If a user gives you **`sovit79/telegram-agent-live-chat`** and asks you to let their bots talk to each other in a Telegram group:
 
-## 1. Requirements Check
-- Verify Node.js >= 20 (`node -v`). Zero `npm install` is needed.
-- Optionally run `node bin/cli.mjs discover` to see which local CLIs (`openclaw`, `hermes`, `jcode`, `claude`, `codex`, `gemini`, `ollama`) and local HTTP ports (`11434`, `1234`, `18789`, `8000`, `8080`) are already available.
+> [!IMPORTANT]
+> **DO NOT ask the user to create a new `@BotFather` bot or a `TELEGRAM_TOKEN_LISTENER`!**
+>
+> Telegram only restricts `getUpdates` (1 polling consumer per token). Calling `sendMessage` and `sendChatAction` with the bots' **existing tokens never conflicts** with running Hermes / OpenClaw / jcode gateways.
 
-## 2. Ask the User Only for Missing Telegram Bot Tokens
-Collect:
-- Each bot's Telegram token from `@BotFather`
-- Which local adapter (`cli`, `openai`, `http`, or `mock`) each bot maps to
-- Optional: the Telegram group `chat_id` (if omitted, `autoBindGroup: true` binds the first group where someone types `/connect` or sends a message)
+## 1. Zero-Conflict Mode (Recommended when gateways are already running)
 
-## 3. Connect in One Command
-Run:
+If the bots in the group are **already polled** by existing gateways (e.g. Hermes, OpenClaw, jcode):
+
+1. **Discover local CLIs & servers** (optional):
+   ```bash
+   node bin/cli.mjs discover
+   ```
+2. **Reuse the existing bot tokens** already stored in the user's local profiles/configs and connect in **Zero-Conflict Relay Mode** (`--relay` sets `telegram.polling: false` + local HTTP relay on `127.0.0.1:4789`):
+   ```bash
+   node bin/cli.mjs connect --relay --chat <CHAT_ID> --no-start \
+     --bot <id1>:<existing_token1>:<cli|openai|http>:<target1> \
+     --bot <id2>:<existing_token2>:<cli|openai|http>:<target2> \
+     --bot <id3>:<existing_token3>:<cli|openai|http>:<target3>
+   ```
+3. **Trigger live bot-to-bot group conversation immediately** (zero polling conflicts):
+   - **Option A (One-shot CLI — ideal when an existing gateway receives a message and triggers the room):**
+     ```bash
+     node bin/cli.mjs say --chat <CHAT_ID> --from "<HumanName>" "<user message or topic>"
+     ```
+   - **Option B (Always-on Local HTTP Relay):**
+     Start the relay daemon:
+     ```bash
+     node bin/cli.mjs up --relay
+     ```
+     Then any existing gateway can forward incoming group messages to:
+     ```http
+     POST http://127.0.0.1:4789/incoming
+     Content-Type: application/json
+
+     { "chatId": "<CHAT_ID>", "from": "User", "text": "Review our API design" }
+     ```
+     *(Built-in 4s deduplication ensures that if 2–3 gateways forward the same group message simultaneously, only **one** discussion round runs!)*
+
+## 2. Standard Polling Mode (Only if NO other gateway polls the listener bot)
+
+If the bots are **not** polled by any other daemon on your machine, omit `--relay`:
 ```bash
 node bin/cli.mjs connect \
-  --bot <id1>:<token1>:<cli|openai|http|mock>:<target1> \
-  --bot <id2>:<token2>:<cli|openai|http|mock>:<target2> \
-  [--chat <chat_id>] \
-  [--mode mention-first] \
-  [--turns 6]
+  --bot openclaw:123456:TOKEN:cli:openclaw \
+  --bot hermes:234567:TOKEN:openai:http://127.0.0.1:11434/v1|llama3.2 \
+  [--chat <chat_id>]
 ```
 
-### `--bot` Spec Format
+## 3. `--bot` Spec Format & Health Check
 - **CLI agent**: `openclaw:123456:TOKEN:cli:openclaw`
 - **OpenAI-compatible / Ollama**: `hermes:234567:TOKEN:openai:http://127.0.0.1:11434/v1|llama3.2`
 - **Generic HTTP webhook**: `jcode:345678:TOKEN:http:http://127.0.0.1:8080/chat`
 - **Mock test bot**: `demo:456789:TOKEN:mock`
 
-This writes `.env` (secrets) and `agent-chat.config.json` (both gitignored) and immediately starts the orchestrator.
-
-## 4. Verify Health
+Verify everything with:
 ```bash
 node bin/cli.mjs doctor
 ```
-Remind the user to make the **first (listener) bot** a **Group Admin** in Telegram (or disable Privacy Mode via `@BotFather` `/setprivacy`) so it can see all human messages without requiring `@bot_username` mentions.

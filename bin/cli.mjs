@@ -10,7 +10,8 @@ import {
   runDoctor,
   runInitWizard,
   runOrchestratorLoop,
-  runQuickConnect
+  runQuickConnect,
+  runSay
 } from "../src/wizard.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -21,7 +22,8 @@ function parseArgs(argv) {
     bot: [],
     config: "agent-chat.config.json",
     env: ".env",
-    noStart: false
+    noStart: false,
+    relay: false
   };
   const positional = [];
 
@@ -39,6 +41,10 @@ function parseArgs(argv) {
       flags.mode = argv[++i];
     } else if (arg === "--turns" && argv[i + 1]) {
       flags.turns = Number.parseInt(argv[++i], 10);
+    } else if (arg === "--port" && argv[i + 1]) {
+      flags.port = Number.parseInt(argv[++i], 10);
+    } else if (arg === "--from" && argv[i + 1]) {
+      flags.from = argv[++i];
     } else if (arg === "--config" && argv[i + 1]) {
       flags.config = argv[++i];
     } else if (arg === "--env" && argv[i + 1]) {
@@ -47,25 +53,28 @@ function parseArgs(argv) {
       flags.once = argv[++i];
     } else if (arg === "--no-start") {
       flags.noStart = true;
+    } else if (arg === "--relay") {
+      flags.relay = true;
     } else if (!arg.startsWith("-")) {
       positional.push(arg);
     }
   }
 
-  return { command: positional[0] || "up", flags };
+  return { command: positional[0] || "up", restArgs: positional.slice(1), flags };
 }
 
 function printHelp() {
   console.log(`
-agent-live-chat (telegram-agent-live-chat) — Local multi-agent Telegram group orchestrator (zero-dependency Node >= 20)
+telegram-agent-live-chat — Local multi-agent Telegram group orchestrator (zero-dependency Node >= 20)
 
 Usage:
   telegram-agent-live-chat [command] [options]
 
 Commands:
-  up (default)   Start orchestrator (auto-launches setup wizard if config is missing)
+  up (default)   Start orchestrator (interactive wizard if config missing & TTY attached)
   init           Interactive Auto-Connect Wizard (discovers local agents & verifies bots)
   connect        One-command non-interactive setup & start via --bot flags
+  say "<text>"   One-shot trigger: run 1 multi-agent round in Telegram with ZERO polling conflicts
   discover       Scan PATH and localhost ports for AI CLIs & local LLM servers
   doctor         Verify Node, config, bot tokens, Privacy Mode, and group membership
   demo           Simulate a 3-agent group chat in terminal (zero tokens needed)
@@ -74,27 +83,31 @@ Commands:
 Options:
   --bot <spec>   Agent spec: <id>:<telegram_token>:<cli|openai|http|mock>[:<target>] (repeatable)
   --chat <id>    Telegram group chat ID (optional; auto-binds first group if omitted)
+  --relay        Zero-Conflict Relay Mode (polling OFF + local HTTP /incoming; safe with Hermes/OpenClaw gateways)
+  --port <n>     Local HTTP relay server port (default: 4789)
+  --from <name>  Speaker display name for 'say' (default: User)
   --mode <m>     mention-first (default) | round-robin | mention-only
   --turns <n>    Max turns per user message (default: 6)
   --config <p>   Config file path (default: ./agent-chat.config.json)
   --env <p>      Env file path (default: ./.env)
   --once <text>  Run a single demo prompt non-interactively
-  --no-start     With 'connect', write config/.env and exit without starting polling
+  --no-start     With 'connect', write config/.env and exit without starting
   -v, --version  Print version
   -h, --help     Show help
 
 Examples:
   node bin/cli.mjs
   node bin/cli.mjs demo --once "API 설계 리뷰해줘"
-  node bin/cli.mjs connect \\
+  node bin/cli.mjs connect --relay --chat -100123456 --no-start \\
     --bot openclaw:123456:ABC:cli:openclaw \\
     --bot hermes:234567:DEF:cli:hermes \\
     --bot jcode:345678:GHI:cli:jcode
+  node bin/cli.mjs say --chat -100123456 "이 주제 같이 토론해봐"
 `);
 }
 
 async function main() {
-  const { command, flags } = parseArgs(process.argv.slice(2));
+  const { command, restArgs, flags } = parseArgs(process.argv.slice(2));
 
   if (flags.help || command === "help") {
     printHelp();
@@ -129,9 +142,21 @@ async function main() {
         chatId: flags.chat,
         mode: flags.mode,
         maxTurns: flags.turns,
+        relay: flags.relay,
+        port: flags.port,
         configPath,
         envPath,
         noStart: flags.noStart
+      });
+      break;
+
+    case "say":
+      await runSay({
+        configPath,
+        envPath,
+        chatId: flags.chat,
+        text: restArgs.join(" "),
+        from: flags.from || "User"
       });
       break;
 
@@ -144,10 +169,26 @@ async function main() {
     case "up":
     case "start": {
       if (!existsSync(configPath)) {
+        if (!process.stdin.isTTY) {
+          await printDiscovery();
+          console.log("\nNo agent-chat.config.json found (non-interactive shell).");
+          console.log("Connect bots in 1 command (use --relay if Hermes/OpenClaw gateways already poll these tokens):");
+          console.log(
+            "  node bin/cli.mjs connect --relay --chat <CHAT_ID> --bot <id>:<token>:<cli|openai|http>:<target>"
+          );
+          return;
+        }
         await runInitWizard({ configPath, envPath });
         return;
       }
       const config = await loadConfig(configPath, { envPath });
+      if (flags.relay) {
+        config.telegram.polling = false;
+        config.server = { ...(config.server || {}), enabled: true };
+      }
+      if (flags.port) {
+        config.server = { ...(config.server || {}), enabled: true, port: flags.port };
+      }
       await runOrchestratorLoop({ config, configPath });
       break;
     }

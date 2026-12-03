@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
 $RepoUrl = if ($env:TELEGRAM_AGENT_LIVE_CHAT_REPO) { $env:TELEGRAM_AGENT_LIVE_CHAT_REPO } else { "https://github.com/sovit79/telegram-agent-live-chat.git" }
 $InstallDir = if ($env:TELEGRAM_AGENT_LIVE_CHAT_DIR) { $env:TELEGRAM_AGENT_LIVE_CHAT_DIR } else { Join-Path $HOME ".telegram-agent-live-chat" }
@@ -27,6 +27,16 @@ if (Test-Path (Join-Path $InstallDir ".git")) {
   git clone --depth 1 $RepoUrl $InstallDir
 }
 
-Write-Host "Launching Auto-Connect Setup Wizard..."
 Set-Location $InstallDir
-node bin/cli.mjs init
+
+if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+  Write-Host "Launching Auto-Connect Setup Wizard..."
+  node bin/cli.mjs init
+} else {
+  Write-Host "Installed telegram-agent-live-chat in $InstallDir (non-interactive shell detected)."
+  node bin/cli.mjs discover
+  Write-Host "`nNext (Zero-Conflict Relay Mode — works alongside existing gateways without extra BotFather tokens):"
+  Write-Host "  node bin/cli.mjs connect --relay --chat <CHAT_ID> --no-start --bot <id>:<token>:<type>:<target>"
+  Write-Host "  node bin/cli.mjs say --chat <CHAT_ID> `"Your prompt`""
+  Write-Host "See AGENT_SETUP.md for details."
+}

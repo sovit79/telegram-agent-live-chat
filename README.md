@@ -108,6 +108,24 @@ node bin/cli.mjs connect \
   --bot jcode:333333:CCC_TOKEN:cli:jcode
 ```
 
+### 🔌 Already running Hermes / OpenClaw gateways? (Zero-Conflict Relay Mode)
+
+If your bots are **already polled** by Hermes/OpenClaw on your machine, you **do NOT need a new `@BotFather` bot**. Telegram only locks `getUpdates`; `sendMessage` never conflicts! Use `--relay` (`telegram.polling: false`):
+
+```bash
+# 1. Connect existing bots with polling OFF (zero conflicts)
+node bin/cli.mjs connect --relay --chat -1001234567890 --no-start \
+  --bot openclaw:111111:AAA:cli:openclaw \
+  --bot hermes:222222:BBB:cli:hermes \
+  --bot jcode:333333:CCC:cli:jcode
+
+# 2. Trigger a live multi-agent conversation right away:
+node bin/cli.mjs say --chat -1001234567890 "Review our v2 API architecture"
+
+# Or run the local HTTP relay (POST http://127.0.0.1:4789/incoming with 4s auto-dedup):
+node bin/cli.mjs up --relay
+```
+
 ---
 
 ## 🎮 Zero-Token Terminal Demo

@@ -108,6 +108,24 @@ node bin/cli.mjs connect \
   --bot jcode:333333:CCC_TOKEN:cli:jcode
 ```
 
+### 🔌 이미 Hermes / OpenClaw 게이트웨이가 돌고 있나요? (Zero-Conflict Relay Mode)
+
+기존 봇들이 이미 Hermes·OpenClaw 게이트웨이에 물려 있어도 **새 `@BotFather` 봇을 만들 필요가 없습니다!** 텔레그램은 `getUpdates` 폴링만 1개로 제한하며, 각 봇 토큰으로 `sendMessage`를 보내는 건 전혀 충돌하지 않습니다. `--relay` 옵션을 쓰세요:
+
+```bash
+# 1. 기존 봇 토큰 그대로 충돌 없이 연결 (polling=false)
+node bin/cli.mjs connect --relay --chat -1001234567890 --no-start \
+  --bot openclaw:111111:AAA:cli:openclaw \
+  --bot hermes:222222:BBB:cli:hermes \
+  --bot jcode:333333:CCC:cli:jcode
+
+# 2. 즉시 그룹방에서 봇끼리 대화 시작:
+node bin/cli.mjs say --chat -1001234567890 "이 주제 같이 토론해봐"
+
+# 또는 로컬 HTTP 릴레이 상주 (POST http://127.0.0.1:4789/incoming, 4초 자동 중복 제거):
+node bin/cli.mjs up --relay
+```
+
 ---
 
 ## 🎮 텔레그램 토큰 없이 2초 체험 (`demo`)
