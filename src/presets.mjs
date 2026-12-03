@@ -120,9 +120,21 @@ const HTTP_PROBES = [
  */
 export function findInPath(cmd) {
   if (!cmd) return null;
+  const isWin = process.platform === "win32";
+  const accessMode = isWin ? constants.F_OK : constants.X_OK;
+
+  if (cmd.includes("/") || cmd.includes("\\") || path.isAbsolute(cmd)) {
+    const resolved = path.resolve(cmd);
+    try {
+      accessSync(resolved, accessMode);
+      return resolved;
+    } catch {
+      return null;
+    }
+  }
+
   const pathEnv = process.env.PATH || process.env.Path || "";
   const dirs = pathEnv.split(path.delimiter).filter(Boolean);
-  const isWin = process.platform === "win32";
   const exts = isWin
     ? (process.env.PATHEXT || ".EXE;.CMD;.BAT;.COM")
         .split(";")
@@ -136,7 +148,7 @@ export function findInPath(cmd) {
     for (const candidate of candidates) {
       const fullPath = path.join(dir, candidate);
       try {
-        accessSync(fullPath, isWin ? constants.F_OK : constants.X_OK);
+        accessSync(fullPath, accessMode);
         return fullPath;
       } catch {
         // continue

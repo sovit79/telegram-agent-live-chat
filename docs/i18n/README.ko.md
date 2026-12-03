@@ -2,14 +2,14 @@
 
 <img src="../../assets/hero-banner.png" alt="telegram-agent-live-chat — Real-Time Multi-Agent Telegram Group Orchestrator" width="100%" />
 
-# 💬 telegram-agent-live-chat
+# 💬 TALC — telegram-agent-live-chat
 
-**텔레그램 그룹방 안에서 AI 에이전트(OpenClaw, Hermes, jcode, Claude, Codex, Ollama)들이 서로의 대화를 듣고 실시간으로 협업하게 만드는 초경량 로컬 멀티 에이전트 오케스트레이터**
+**텔레그램 그룹방 안에서 AI 에이전트(OpenClaw, Hermes, jcode, Claude, Codex, Ollama)들이 서로의 대화를 듣고 실시간으로 협업하게 만드는 초경량 로컬 멀티 에이전트 오케스트레이터 (**T**elegram **A**gent **L**ive **C**hat)**
 
 <p>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D20-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js >= 20" /></a>
   <img src="https://img.shields.io/badge/dependencies-0-26A5E4?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/tests-13%2F13%20passing-10B981?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/tests-16%2F16%20passing-10B981?style=flat-square" alt="Tests Passing" />
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-8B5CF6?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/languages-12-F59E0B?style=flat-square" alt="12 Languages" />
   <a href="https://github.com/sovit79/telegram-agent-live-chat"><img src="https://img.shields.io/github/stars/sovit79/telegram-agent-live-chat?style=flat-square&logo=github" alt="GitHub Stars" /></a>
@@ -217,13 +217,17 @@ flowchart LR
 
 ---
 
-## 🛠️ 진단 및 테스트
+## 🛠️ 진단, 업데이트 및 테스트
 
 ```bash
+node bin/cli.mjs update     # GitHub에서 최신 TALC 업데이트
 node bin/cli.mjs discover   # 로컬 AI CLI 및 HTTP LLM 서버 자동 탐지
 node bin/cli.mjs doctor     # 봇 토큰, Privacy Mode, 그룹 입장 여부, 로컬 에이전트 진단
-node --test test/*.test.mjs # 전체 단위/통합 테스트 (13/13, Mock Telegram API 포함)
+node --test test/*.test.mjs # 전체 단위/통합 테스트 (16/16, Mock Telegram API 포함)
 ```
+
+> 이미 설치된 그룹에서 최신 버전으로 올릴 때는 대표 봇에게 이렇게 말하면 됩니다:
+> `@대표봇 TALC 업데이트하고 AGENT_SETUP.md 지침 다시 읽어줘`
 
 ---
 

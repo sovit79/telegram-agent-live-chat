@@ -1,6 +1,7 @@
-# 🤖 AI Agent Self-Setup Guide (`AGENT_SETUP.md`)
+# 🤖 TALC (`telegram-agent-live-chat`) — AI Agent Self-Setup Guide
 
-If a user gives you **`sovit79/telegram-agent-live-chat`** and asks you to let their bots talk to each other in a Telegram group:
+**TALC** = **T**elegram **A**gent **L**ive **C**hat (`sovit79/telegram-agent-live-chat`, default dir `~/.telegram-agent-live-chat`).
+If a user asks you to set up, connect, or update **TALC** so their bots talk to each other in a Telegram group:
 
 > [!IMPORTANT]
 > **DO NOT ask the user to create a new `@BotFather` bot or a `TELEGRAM_TOKEN_LISTENER`!**
@@ -64,3 +65,16 @@ Verify everything with:
 ```bash
 node bin/cli.mjs doctor
 ```
+
+## 4. Update & Always-On Checklist
+When the user says **"TALC 업데이트하고 지침 다시 읽어"** ("Update TALC and re-read instructions"):
+1. Pull the latest version and re-read this file:
+   ```bash
+   cd ~/.telegram-agent-live-chat && node bin/cli.mjs update
+   ```
+2. Verify `agent-chat.config.json` has `telegram.polling: false` and `server.enabled: true` (Zero-Conflict Relay Mode).
+3. For **always-on group chat** (without manual `say`), run `node bin/cli.mjs up --relay` in the background (`http://127.0.0.1:4789/incoming`) and wire your gateway's incoming group-message hook to POST `{ chatId, from, text }` to `/incoming`.
+4. Run roll call so every active bot greets the group:
+   ```bash
+   node bin/cli.mjs hello --chat <CHAT_ID>
+   ```

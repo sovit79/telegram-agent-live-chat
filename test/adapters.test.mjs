@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { runAgentTurn } from "../src/adapters/index.mjs";
+import { findInPath } from "../src/presets.mjs";
 
 test("CLI adapter executes process, pipes UTF-8 stdin, and captures stdout", async () => {
   const script = `
@@ -125,4 +126,9 @@ test("Mock adapter produces meaningful response", async () => {
     }
   );
   assert.match(reply, /@hermes_bot/);
+});
+
+test("findInPath resolves absolute executable paths directly", () => {
+  assert.equal(findInPath(process.execPath), process.execPath);
+  assert.equal(findInPath("/definitely/not/a/real/binary/talc_missing"), null);
 });

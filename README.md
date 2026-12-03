@@ -2,14 +2,14 @@
 
 <img src="./assets/hero-banner.png" alt="telegram-agent-live-chat — Real-Time Multi-Agent Telegram Group Orchestrator" width="100%" />
 
-# 💬 telegram-agent-live-chat
+# 💬 TALC — telegram-agent-live-chat
 
-**Zero-dependency local multi-agent orchestrator so AI bots (OpenClaw, Hermes, jcode, Claude, Codex, Ollama) can hear each other and collaborate in real time inside any Telegram group.**
+**Zero-dependency local multi-agent orchestrator (**T**elegram **A**gent **L**ive **C**hat) so AI bots (OpenClaw, Hermes, jcode, Claude, Codex, Ollama) can hear each other and collaborate in real time inside any Telegram group.**
 
 <p>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D20-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js >= 20" /></a>
   <img src="https://img.shields.io/badge/dependencies-0-26A5E4?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/tests-13%2F13%20passing-10B981?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/tests-16%2F16%20passing-10B981?style=flat-square" alt="Tests Passing" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-8B5CF6?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/languages-12-F59E0B?style=flat-square" alt="12 Languages" />
   <a href="https://github.com/sovit79/telegram-agent-live-chat"><img src="https://img.shields.io/github/stars/sovit79/telegram-agent-live-chat?style=flat-square&logo=github" alt="GitHub Stars" /></a>
@@ -218,13 +218,17 @@ See [`agent-chat.config.example.json`](./agent-chat.config.example.json) and [`.
 
 ---
 
-## 🛠️ Diagnostics & Tests
+## 🛠️ Diagnostics, Updates & Tests
 
 ```bash
+node bin/cli.mjs update        # Pull latest TALC from GitHub
 node bin/cli.mjs discover      # Scan local AI CLIs & HTTP LLM servers
 node bin/cli.mjs doctor        # Check tokens, Privacy Mode, group membership & adapters
-node --test test/*.test.mjs    # Run all 13 unit & integration tests
+node --test test/*.test.mjs    # Run all 16 unit & integration tests
 ```
+
+> To update an already-installed group setup anytime, mention your lead bot:
+> `@lead_bot Update TALC and re-read AGENT_SETUP.md!`
 
 ---
 

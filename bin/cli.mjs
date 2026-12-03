@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -16,7 +17,8 @@ import {
 } from "../src/wizard.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PKG_PATH = path.resolve(__dirname, "..", "package.json");
+const REPO_ROOT = path.resolve(__dirname, "..");
+const PKG_PATH = path.resolve(REPO_ROOT, "package.json");
 
 function parseArgs(argv) {
   const flags = {
@@ -74,9 +76,10 @@ function parseArgs(argv) {
 
 function printHelp() {
   console.log(`
-telegram-agent-live-chat — Local multi-agent Telegram group orchestrator (zero-dependency Node >= 20)
+TALC (telegram-agent-live-chat) — Local multi-agent Telegram group orchestrator (zero-dependency Node >= 20)
 
 Usage:
+  talc [command] [options]
   telegram-agent-live-chat [command] [options]
 
 Commands:
@@ -85,6 +88,7 @@ Commands:
   connect        One-command non-interactive setup & start via --bot flags
   hello          Have every active bot post a friendly online check-in greeting to the group
   say "<text>"   One-shot trigger: run 1 multi-agent round in Telegram with ZERO polling conflicts
+  update         Pull the latest TALC version from GitHub and print AGENT_SETUP.md path
   discover       Scan PATH and localhost ports for AI CLIs & local LLM servers
   doctor         Verify Node, config, bot tokens, Privacy Mode, and group membership
   demo           Simulate a 3-agent group chat in terminal (zero tokens needed)
@@ -184,6 +188,16 @@ async function main() {
         from: flags.from || "User"
       });
       break;
+
+    case "update": {
+      execFileSync("git", ["pull", "--ff-only"], { cwd: REPO_ROOT, stdio: "inherit" });
+      console.log(`\n✓ TALC updated. Agent guide: ${path.join(REPO_ROOT, "AGENT_SETUP.md")}`);
+      if (!process.stdin.isTTY) {
+        const setupGuide = await readFile(path.join(REPO_ROOT, "AGENT_SETUP.md"), "utf8");
+        console.log("\n" + setupGuide);
+      }
+      break;
+    }
 
     case "doctor": {
       const ok = await runDoctor({ configPath, envPath });
