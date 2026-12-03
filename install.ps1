@@ -35,8 +35,6 @@ if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
 } else {
   Write-Host "Installed telegram-agent-live-chat in $InstallDir (non-interactive shell detected)."
   node bin/cli.mjs discover
-  Write-Host "`nNext (Zero-Conflict Relay Mode — works alongside existing gateways without extra BotFather tokens):"
-  Write-Host "  node bin/cli.mjs connect --relay --chat <CHAT_ID> --no-start --bot <id>:<token>:<type>:<target>"
-  Write-Host "  node bin/cli.mjs say --chat <CHAT_ID> `"Your prompt`""
-  Write-Host "See AGENT_SETUP.md for details."
+  Write-Host ""
+  Get-Content (Join-Path $InstallDir "AGENT_SETUP.md")
 }

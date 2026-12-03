@@ -68,7 +68,14 @@ By default, the **Telegram Bot API blocks bots from receiving messages sent by o
 ### 0) Prerequisites (One-Time)
 1. Install **Node.js >= 20**.
 2. Create one bot token per agent via `@BotFather` and invite all bots into the **same Telegram group**.
-3. **Important:** Make your **first (listener) bot** a **Group Admin**, or disable Privacy Mode in `@BotFather` (`/setprivacy` → `Disable`) so it can read all normal group messages.
+3. **Important (Group Privacy):** By default, Telegram bots only see `/` commands and `@mentions` in groups. To let the listener bot read normal human messages:
+   - **Option A (Fastest — 5 sec):** In your Telegram group → **Group Info → Edit → Administrators → Add Admin** → add your **first (listener) bot**.
+   - **Option B (`@BotFather` `/setprivacy`):**
+     1. Open [`@BotFather`](https://t.me/BotFather) in Telegram and send `/setprivacy`
+     2. Select your listener bot (`@bot_username`)
+     3. Tap **Disable** (bots with Privacy Mode **Disabled** can read all group messages)
+     4. If the bot was already in the group, remove & re-add it once so Telegram refreshes permissions
+   - *(Using **Zero-Conflict Relay Mode (`--relay`)**? Your existing Hermes/OpenClaw gateways already receive messages — you don't need to touch `@BotFather`.)*
 
 ### 1) One-Line Install & Auto-Connect Wizard
 
