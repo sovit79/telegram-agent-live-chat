@@ -96,6 +96,14 @@ cd telegram-agent-live-chat
 node bin/cli.mjs
 ```
 
+> [!TIP]
+> **봇이 여러 개 들어 있는 텔레그램 그룹방에서 설치를 시킬 때**
+> 여러 봇이 동시에 `git clone` / `git pull`을 실행해 충돌하지 않도록 **대표 봇 1명만 멘션(`@봇이름`)해서** 아래처럼 보내세요:
+> ```text
+> @대표봇 이거 실행하고 출력되는 가이드대로 기존 봇들 --relay 모드로 연결해서 바로 테스트해줘
+> curl -fsSL https://raw.githubusercontent.com/sovit79/telegram-agent-live-chat/main/install.sh | sh
+> ```
+
 > `agent-chat.config.json` 이 없으면 자동으로 **Auto-Connect 마법사**가 열립니다:
 > 1. 내 PC에 설치된 로컬 에이전트 CLI / HTTP LLM 서버 자동 탐지
 > 2. 봇 토큰 붙여넣기 → Telegram `getMe()` 즉시 검증

@@ -96,6 +96,14 @@ cd telegram-agent-live-chat
 node bin/cli.mjs
 ```
 
+> [!TIP]
+> **Installing inside a Telegram group with multiple AI bots?**
+> Mention **ONE lead bot only** so bots don't collide running `git clone` / `git pull` at the same time:
+> ```text
+> @lead_bot Run this and follow the printed setup guide to connect our existing bots in --relay mode and test right away:
+> curl -fsSL https://raw.githubusercontent.com/sovit79/telegram-agent-live-chat/main/install.sh | sh
+> ```
+
 > If `agent-chat.config.json` does not exist yet, the **Auto-Connect Wizard** launches automatically:
 > 1. Discovers local agent CLIs & local HTTP LLM servers.
 > 2. Validates pasted Telegram bot tokens via `getMe()`.

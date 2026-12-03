@@ -6,6 +6,8 @@ If a user gives you **`sovit79/telegram-agent-live-chat`** and asks you to let t
 > **DO NOT ask the user to create a new `@BotFather` bot or a `TELEGRAM_TOKEN_LISTENER`!**
 >
 > Telegram only restricts `getUpdates` (1 polling consumer per token). Calling `sendMessage` and `sendChatAction` with the bots' **existing tokens never conflicts** with running Hermes / OpenClaw / jcode gateways.
+>
+> **Multi-bot group rule:** If multiple bots are in the same Telegram group and only one lead bot was mentioned to install/configure this tool, **only that lead bot** should run installation and write `.env` / `agent-chat.config.json` so peers do not race on `git clone` / config writes.
 
 ## 1. Zero-Conflict Mode (Recommended when gateways are already running)
 
