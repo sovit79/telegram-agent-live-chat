@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { Orchestrator } from "../src/orchestrator.mjs";
 import { SharedContextStore } from "../src/store.mjs";
+import { SharedKnowledgeStore } from "../src/knowledge.mjs";
 import { TelegramClient } from "../src/telegram.mjs";
 
 const TOKENS = {
@@ -430,6 +431,157 @@ test("announceOnline and /hello make each active bot greet the group using its o
     assert.equal(mockTg.sentMessages.length, 4);
   } finally {
     orchestrator.stop();
+    await new Promise((resolve) => mockTg.server.close(resolve));
+  }
+});
+
+test("v0.2 Knowledge tags, duplicate suppression, /rules, /pin, /kb, /summary, Dashboard HTML, and SSE /events", async () => {
+  const mockTg = createMockTelegramServer();
+  await new Promise((resolve) => mockTg.server.listen(0, "127.0.0.1", resolve));
+  const addr = mockTg.server.address();
+  const telegram = new TelegramClient({ apiBase: `http://127.0.0.1:${addr.port}` });
+
+  const capturedPrompts = [];
+  const config = {
+    telegram: {
+      polling: false,
+      chatIds: ["-100555"],
+      autoBindGroup: false,
+      listenerAgentId: "openclaw",
+      dropPendingUpdates: true,
+      replyToPrevious: false
+    },
+    server: {
+      enabled: true,
+      host: "127.0.0.1",
+      port: 0,
+      dedupWindowMs: 4000
+    },
+    orchestrator: {
+      mode: "mention-first",
+      maxTurns: 6,
+      cooldownMs: 0,
+      contextWindow: 30,
+      agentTimeoutMs: 5000,
+      autoContinue: true,
+      allowHumanInterrupt: true,
+      dedupReplies: true,
+      rules: ["Always cite file paths"],
+      greetingLang: "ko"
+    },
+    agents: [
+      { id: "openclaw", name: "OpenClaw", botToken: TOKENS.openclaw, role: "Coordinator", enabled: true, adapter: { type: "mock" } },
+      { id: "hermes", name: "Hermes", botToken: TOKENS.hermes, role: "Reviewer", enabled: true, adapter: { type: "mock" } },
+      { id: "jcode", name: "jcode", botToken: TOKENS.jcode, role: "Engineer", enabled: true, adapter: { type: "mock" } }
+    ]
+  };
+
+  const store = new SharedContextStore({ historyDir: null, contextWindow: 30 });
+  const knowledge = new SharedKnowledgeStore({ sharedDir: null });
+  const silentLogger = { info: () => {}, warn: () => {}, error: () => {} };
+
+  const adapterRunner = async (agent, ctx) => {
+    capturedPrompts.push({ agentId: agent.id, systemPrompt: ctx.systemPrompt });
+    if (ctx.systemPrompt.startsWith("Summarize the recent group discussion")) {
+      return "• Decision: Use zero-dep Node.\n• Next: Ship v0.2.";
+    }
+    if (agent.id === "openclaw") {
+      return "Keep state in JSONL. [[PIN: History uses JSONL]] [[NOTE: Storage Design | Append-only JSONL per chat.]]";
+    }
+    if (agent.id === "hermes") {
+      // Exact duplicate of OpenClaw's clean text -> should be suppressed by dedupReplies!
+      return "Keep state in JSONL.";
+    }
+    return "Verified and ready! [DONE]";
+  };
+
+  const orchestrator = new Orchestrator({
+    config,
+    telegram,
+    store,
+    knowledge,
+    adapterRunner,
+    logger: silentLogger
+  });
+
+  try {
+    await orchestrator.initBots();
+    const { host, port } = await orchestrator.startHttpServer();
+    const base = `http://${host}:${port}`;
+
+    // 1. Slash commands: /pin, /rule add, /rules
+    await orchestrator.triggerMessage({ chatId: "-100555", text: "/pin Node >= 20 required" });
+    await orchestrator.triggerMessage({ chatId: "-100555", text: "/rule add Keep answers under 5 lines" });
+    assert.equal((await knowledge.listPins("-100555")).length, 1);
+    assert.equal(config.orchestrator.rules.length, 2);
+
+    // 2. Connect SSE /events stream and verify live event arrival
+    const sseAbort = new AbortController();
+    const sseRes = await fetch(`${base}/events`, { signal: sseAbort.signal });
+    assert.equal(sseRes.status, 200);
+    const reader = sseRes.body.getReader();
+
+    // 3. Run round via POST /incoming -> OpenClaw pins/notes inline, Hermes duplicate is suppressed, jcode finishes
+    const incRes = await fetch(`${base}/incoming`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chatId: "-100555",
+        from: "usdt",
+        text: "Design storage",
+        wait: true
+      })
+    });
+    const incJson = await incRes.json();
+    assert.equal(incJson.ok, true);
+    assert.equal(incJson.turns, 2); // OpenClaw + jcode (Hermes duplicate suppressed!)
+
+    // Read a chunk from SSE stream to confirm events streamed live
+    const firstChunk = await reader.read();
+    const sseText = new TextDecoder().decode(firstChunk.value || new Uint8Array());
+    assert.match(sseText, /data:/);
+    sseAbort.abort();
+
+    // Verify inline tags were stripped from Telegram message but persisted in knowledge store
+    const agentMsgs = mockTg.sentMessages.filter(
+      (m) => m.text === "Keep state in JSONL." || m.text === "Verified and ready!"
+    );
+    assert.equal(agentMsgs.length, 2);
+    assert.equal((await knowledge.listPins("-100555")).length, 2);
+    assert.equal((await knowledge.listNotes("-100555")).length, 1);
+    assert.match(capturedPrompts[0].systemPrompt, /Node >= 20 required/);
+    assert.match(capturedPrompts[0].systemPrompt, /Keep answers under 5 lines/);
+
+    // 4. Test /summary command
+    await orchestrator.triggerMessage({ chatId: "-100555", text: "/summary" });
+    assert.ok(mockTg.sentMessages.some((m) => m.text.includes("📋 Summary:")));
+
+    // 5. Test Dashboard HTML & REST APIs
+    const htmlRes = await fetch(`${base}/`);
+    assert.equal(htmlRes.status, 200);
+    assert.match(await htmlRes.text(), /TALC Mission Control/);
+
+    const stateRes = await fetch(`${base}/api/state?chatId=-100555`);
+    const state = await stateRes.json();
+    assert.equal(state.ok, true);
+    assert.equal(state.pins.length, 2);
+    assert.equal(state.notes.length, 1);
+
+    const kbRes = await fetch(`${base}/api/kb?chatId=-100555&note=Storage%20Design`);
+    const kb = await kbRes.json();
+    assert.equal(kb.ok, true);
+    assert.match(kb.content, /Append-only JSONL/);
+
+    const toggleRes = await fetch(`${base}/api/agent/toggle`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "hermes", enabled: false })
+    });
+    const toggleJson = await toggleRes.json();
+    assert.equal(toggleJson.enabled, false);
+  } finally {
+    orchestrator.stop();
+    await orchestrator.stopHttpServer();
     await new Promise((resolve) => mockTg.server.close(resolve));
   }
 });

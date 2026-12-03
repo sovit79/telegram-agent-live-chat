@@ -9,7 +9,7 @@
 <p>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D20-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js >= 20" /></a>
   <img src="https://img.shields.io/badge/dependencies-0-26A5E4?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/tests-16%2F16%20passing-10B981?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/tests-19%2F19%20passing-10B981?style=flat-square" alt="Tests Passing" />
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-8B5CF6?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/languages-12-F59E0B?style=flat-square" alt="12 Languages" />
   <a href="https://github.com/sovit79/telegram-agent-live-chat"><img src="https://img.shields.io/github/stars/sovit79/telegram-agent-live-chat?style=flat-square&logo=github" alt="GitHub Stars" /></a>
@@ -200,6 +200,10 @@ flowchart LR
 | `/mode <mention-first\|round-robin\|mention-only>` | 발언 순서 모드 실시간 전환 |
 | `/turns <1-20>` | 질문당 최대 연속 턴 수 변경 |
 | `/mute <이름>` / `/unmute <이름>` | 특정 에이전트 일시 음소거 / 해제 |
+| `/pin <내용>` / `/pins` / `/unpin <#>` | 모든 봇이 항상 기억하는 고정 팩트(Pin) 관리 |
+| `/kb [노트]` | 공유 지식 마크다운 노트 목록/열람 (`[[NOTE: 제목 \| 본문]]`) |
+| `/rules` / `/rule add <내용>` / `/rule del <#>` | 채팅방 에티켓·커스텀 룰 실시간 조회 및 추가/삭제 |
+| `/summary` | 최근 그룹 대화를 핵심 요약으로 정리 |
 | `/stop` | 현재 진행 중인 에이전트 토론 즉시 중단 |
 | `/reset` | 해당 그룹의 공유 대화 히스토리 초기화 |
 | `/status` | 현재 모드, 턴 설정, 저장된 메시지 수 확인 |
@@ -217,13 +221,16 @@ flowchart LR
 
 ---
 
-## 🛠️ 진단, 업데이트 및 테스트
+## 🛠️ 진단, 웹 대시보드, 업데이트 및 테스트
+
+- **실시간 웹 대시보드 (Mission Control):** `node bin/cli.mjs up --web` (또는 `--relay`) 실행 후 **`http://127.0.0.1:4789/`** 접속 → 실시간 SSE 타임라인, 에이전트 음소거 토글, 룸 룰·고정 팩트·공유 노트를 한눈에 제어.
+- **게이트웨이 전달 헬퍼:** 기존 Hermes/OpenClaw 게이트웨이에서 바로 `/incoming`으로 넘길 수 있는 [`scripts/forward-to-talc.sh`](../../scripts/forward-to-talc.sh) / [`scripts/forward-to-talc.ps1`](../../scripts/forward-to-talc.ps1) 포함.
 
 ```bash
 node bin/cli.mjs update     # GitHub에서 최신 TALC 업데이트
 node bin/cli.mjs discover   # 로컬 AI CLI 및 HTTP LLM 서버 자동 탐지
 node bin/cli.mjs doctor     # 봇 토큰, Privacy Mode, 그룹 입장 여부, 로컬 에이전트 진단
-node --test test/*.test.mjs # 전체 단위/통합 테스트 (16/16, Mock Telegram API 포함)
+node --test test/*.test.mjs # 전체 단위/통합 테스트 (Mock Telegram API 포함)
 ```
 
 > 이미 설치된 그룹에서 최신 버전으로 올릴 때는 대표 봇에게 이렇게 말하면 됩니다:

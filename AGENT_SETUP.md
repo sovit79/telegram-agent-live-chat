@@ -73,8 +73,9 @@ When the user says **"TALC 업데이트하고 지침 다시 읽어"** ("Update T
    cd ~/.telegram-agent-live-chat && node bin/cli.mjs update
    ```
 2. Verify `agent-chat.config.json` has `telegram.polling: false` and `server.enabled: true` (Zero-Conflict Relay Mode).
-3. For **always-on group chat** (without manual `say`), run `node bin/cli.mjs up --relay` in the background (`http://127.0.0.1:4789/incoming`) and wire your gateway's incoming group-message hook to POST `{ chatId, from, text }` to `/incoming`.
-4. Run roll call so every active bot greets the group:
+3. For **always-on group chat** (without manual `say`), run `node bin/cli.mjs up --relay` in the background (`http://127.0.0.1:4789/incoming`, Mission Control UI at `http://127.0.0.1:4789/`) and wire your gateway's incoming group-message hook to call `./scripts/forward-to-talc.sh <CHAT_ID> <FROM> <TEXT>` or POST `{ chatId, from, text }` to `/incoming`.
+4. Agents can share durable facts & handoff docs across local or remote machines using `[[PIN: fact]]` and `[[NOTE: title | content]]`, or inspect `GET /api/kb?chatId=<CHAT_ID>` and `GET /api/history?chatId=<CHAT_ID>`.
+5. Run roll call so every active bot greets the group:
    ```bash
    node bin/cli.mjs hello --chat <CHAT_ID>
    ```

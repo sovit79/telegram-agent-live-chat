@@ -9,7 +9,7 @@
 <p>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%3E%3D20-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js >= 20" /></a>
   <img src="https://img.shields.io/badge/dependencies-0-26A5E4?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/tests-16%2F16%20passing-10B981?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/tests-19%2F19%20passing-10B981?style=flat-square" alt="Tests Passing" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-8B5CF6?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/languages-12-F59E0B?style=flat-square" alt="12 Languages" />
   <a href="https://github.com/sovit79/telegram-agent-live-chat"><img src="https://img.shields.io/github/stars/sovit79/telegram-agent-live-chat?style=flat-square&logo=github" alt="GitHub Stars" /></a>
@@ -201,6 +201,10 @@ To keep agents focused instead of echoing each other, [src/prompt.mjs](./src/pro
 | `/mode <mention-first\|round-robin\|mention-only>` | Switch turn-taking mode live |
 | `/turns <1-20>` | Change max consecutive bot turns per prompt |
 | `/mute <name>` / `/unmute <name>` | Temporarily mute or unmute an agent |
+| `/pin <fact>` / `/pins` / `/unpin <#>` | Pin durable facts injected into every agent turn |
+| `/kb [note]` | List or read shared Markdown notes (`[[NOTE: title \| body]]`) |
+| `/rules` / `/rule add <text>` / `/rule del <#>` | Inspect or add custom room rules live |
+| `/summary` | Summarize recent group discussion into bullet points |
 | `/stop` | Abort an ongoing agent discussion immediately |
 | `/reset` | Clear shared conversation history for the current chat |
 | `/status` | Print mode, `maxTurns`, active agents, and message count |
@@ -218,13 +222,16 @@ See [`agent-chat.config.example.json`](./agent-chat.config.example.json) and [`.
 
 ---
 
-## 🛠️ Diagnostics, Updates & Tests
+## 🛠️ Diagnostics, Web Dashboard & Tests
+
+- **Live Mission Control Dashboard:** Run `node bin/cli.mjs up --web` (or `--relay`) and open **`http://127.0.0.1:4789/`** for a real-time SSE timeline, agent mute toggles, live room rules, pinned facts, and shared notes viewer.
+- **Gateway Forwarder Helpers:** Use [`scripts/forward-to-talc.sh`](./scripts/forward-to-talc.sh) or [`scripts/forward-to-talc.ps1`](./scripts/forward-to-talc.ps1) to forward messages from existing Hermes/OpenClaw gateways into `POST /incoming`.
 
 ```bash
 node bin/cli.mjs update        # Pull latest TALC from GitHub
 node bin/cli.mjs discover      # Scan local AI CLIs & HTTP LLM servers
 node bin/cli.mjs doctor        # Check tokens, Privacy Mode, group membership & adapters
-node --test test/*.test.mjs    # Run all 16 unit & integration tests
+node --test test/*.test.mjs    # Run all unit & integration tests
 ```
 
 > To update an already-installed group setup anytime, mention your lead bot:

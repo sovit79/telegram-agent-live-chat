@@ -1,6 +1,6 @@
 {
   "name": "telegram-agent-live-chat",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-dependency local multi-agent Telegram group orchestrator — let OpenClaw, Hermes, jcode, Claude & Ollama bots talk to each other in real time.",
   "type": "module",
   "engines": {

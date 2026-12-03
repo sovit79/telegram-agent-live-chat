@@ -13,6 +13,7 @@ import {
 import { AGENT_PRESETS, discoverLocalAgents, findInPath } from "./presets.mjs";
 import { TelegramClient } from "./telegram.mjs";
 import { SharedContextStore } from "./store.mjs";
+import { SharedKnowledgeStore } from "./knowledge.mjs";
 import { Orchestrator } from "./orchestrator.mjs";
 
 const useColor = !process.env.NO_COLOR && stdout.isTTY;
@@ -569,15 +570,20 @@ export async function runOrchestratorLoop({ config, configPath, telegram = new T
   const historyDir = config.orchestrator.historyDir
     ? path.resolve(path.dirname(configPath), config.orchestrator.historyDir)
     : null;
+  const sharedDir = config.orchestrator.sharedDir
+    ? path.resolve(path.dirname(configPath), config.orchestrator.sharedDir)
+    : null;
   const store = new SharedContextStore({
     historyDir,
     contextWindow: config.orchestrator.contextWindow
   });
+  const knowledge = new SharedKnowledgeStore({ sharedDir });
 
   const orchestrator = new Orchestrator({
     config,
     telegram,
     store,
+    knowledge,
     onGroupBound: async (chatId) => {
       if (!existsSync(configPath)) return;
       try {
@@ -590,6 +596,22 @@ export async function runOrchestratorLoop({ config, configPath, telegram = new T
           await saveConfig(configPath, raw);
           console.log(c.dim(`[saved] Persisted chatId ${chatId} to ${path.basename(configPath)}`));
         }
+      } catch {
+        // non-fatal
+      }
+    },
+    onConfigChanged: async (updated) => {
+      if (!existsSync(configPath)) return;
+      try {
+        const { readFile } = await import("node:fs/promises");
+        const raw = JSON.parse(await readFile(configPath, "utf8"));
+        raw.orchestrator = {
+          ...(raw.orchestrator || {}),
+          mode: updated.orchestrator.mode,
+          maxTurns: updated.orchestrator.maxTurns,
+          rules: updated.orchestrator.rules || []
+        };
+        await saveConfig(configPath, raw);
       } catch {
         // non-fatal
       }
@@ -642,12 +664,16 @@ export async function runSay({
   const historyDir = config.orchestrator.historyDir
     ? path.resolve(path.dirname(configPath), config.orchestrator.historyDir)
     : null;
+  const sharedDir = config.orchestrator.sharedDir
+    ? path.resolve(path.dirname(configPath), config.orchestrator.sharedDir)
+    : null;
   const store = new SharedContextStore({
     historyDir,
     contextWindow: config.orchestrator.contextWindow
   });
+  const knowledge = new SharedKnowledgeStore({ sharedDir });
 
-  const orchestrator = new Orchestrator({ config, telegram, store });
+  const orchestrator = new Orchestrator({ config, telegram, store, knowledge });
   await orchestrator.initBots();
   const result = await orchestrator.triggerMessage({
     chatId: targetChatId,

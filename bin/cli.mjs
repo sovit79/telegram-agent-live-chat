@@ -28,7 +28,8 @@ function parseArgs(argv) {
     noStart: false,
     noAnnounce: false,
     announce: false,
-    relay: false
+    relay: false,
+    web: false
   };
   const positional = [];
 
@@ -66,6 +67,8 @@ function parseArgs(argv) {
       flags.announce = true;
     } else if (arg === "--relay") {
       flags.relay = true;
+    } else if (arg === "--web") {
+      flags.web = true;
     } else if (!arg.startsWith("-")) {
       positional.push(arg);
     }
@@ -98,7 +101,8 @@ Options:
   --bot <spec>   Agent spec: <id>:<telegram_token>:<cli|openai|http|mock>[:<target>] (repeatable)
   --chat <id>    Telegram group chat ID (optional; auto-binds first group if omitted)
   --relay        Zero-Conflict Relay Mode (polling OFF + local HTTP /incoming; safe with Hermes/OpenClaw gateways)
-  --port <n>     Local HTTP relay server port (default: 4789)
+  --web          Enable Mission Control Web Dashboard (http://127.0.0.1:4789/) even in polling mode
+  --port <n>     Local HTTP relay & dashboard port (default: 4789)
   --from <name>  Speaker display name for 'say' (default: User)
   --lang <l>     Greeting language for 'hello'/'connect': ko (default) | en
   --announce     With 'up', have every bot say hello on startup
@@ -225,11 +229,19 @@ async function main() {
         config.telegram.polling = false;
         config.server = { ...(config.server || {}), enabled: true };
       }
+      if (flags.web) {
+        config.server = { ...(config.server || {}), enabled: true };
+      }
       if (flags.port) {
         config.server = { ...(config.server || {}), enabled: true, port: flags.port };
       }
       if (flags.announce) {
         config.telegram.announceOnStart = true;
+      }
+      if (config.server?.enabled || flags.relay || flags.web) {
+        const host = config.server?.host || "127.0.0.1";
+        const port = config.server?.port ?? 4789;
+        console.log(`🌐 TALC Mission Control Dashboard: http://${host}:${port}/`);
       }
       await runOrchestratorLoop({ config, configPath });
       break;

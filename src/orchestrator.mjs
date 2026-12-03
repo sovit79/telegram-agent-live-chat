@@ -1,10 +1,24 @@
 import http from "node:http";
 import { runAgentTurn } from "./adapters/index.mjs";
-import { buildSystemPrompt, buildUserPrompt } from "./prompt.mjs";
+import { BUILTIN_ROOM_RULES, buildSystemPrompt, buildUserPrompt } from "./prompt.mjs";
 import { parseControlTokens, TurnRouter } from "./router.mjs";
 import { VALID_MODES } from "./config.mjs";
+import { extractKnowledgeTags, SharedKnowledgeStore } from "./knowledge.mjs";
+import { renderDashboardHtml } from "./dashboard.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Normalize reply text for same-round duplicate suppression.
+ * @param {string} text
+ * @returns {string}
+ */
+function normalizeForDedup(text) {
+  return String(text || "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
 
 /**
  * Local multi-agent orchestrator bridging Telegram group messages and local AI agents.
@@ -15,17 +29,30 @@ export class Orchestrator {
    *   config: any,
    *   telegram: import("./telegram.mjs").TelegramClient,
    *   store: import("./store.mjs").SharedContextStore,
+   *   knowledge?: SharedKnowledgeStore,
    *   adapterRunner?: typeof runAgentTurn,
    *   onGroupBound?: (chatId: string, title?: string) => Promise<void> | void,
+   *   onConfigChanged?: (config: any) => Promise<void> | void,
    *   logger?: { info: Function, warn: Function, error: Function }
    * }} deps
    */
-  constructor({ config, telegram, store, adapterRunner, onGroupBound, logger }) {
+  constructor({
+    config,
+    telegram,
+    store,
+    knowledge,
+    adapterRunner,
+    onGroupBound,
+    onConfigChanged,
+    logger
+  }) {
     this.config = config;
     this.telegram = telegram;
     this.store = store;
+    this.knowledge = knowledge || new SharedKnowledgeStore({ sharedDir: null });
     this.adapterRunner = adapterRunner || runAgentTurn;
     this.onGroupBound = onGroupBound || null;
+    this.onConfigChanged = onConfigChanged || null;
     this.logger = logger || {
       info: (...args) => console.log(...args),
       warn: (...args) => console.warn(...args),
@@ -37,6 +64,10 @@ export class Orchestrator {
     this.pollAbort = null;
     /** @type {http.Server | null} */
     this.httpServer = null;
+    /** @type {Set<import("node:http").ServerResponse>} */
+    this.sseClients = new Set();
+    /** @type {Set<(ev: { type: string, payload: any, ts: string }) => void>} */
+    this.listeners = new Set();
     /** @type {Map<string, AbortController>} */
     this.activeRounds = new Map();
     /** @type {Map<string, TurnRouter>} */
@@ -46,6 +77,42 @@ export class Orchestrator {
     /** @type {any} */
     this.listenerAgent = null;
     this.updateOffset = undefined;
+  }
+
+  /**
+   * Subscribe to real-time orchestrator events.
+   * @param {(ev: { type: string, payload: any, ts: string }) => void} fn
+   * @returns {() => void}
+   */
+  subscribe(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /**
+   * Emit a real-time event to SSE clients and listeners.
+   * @param {string} type
+   * @param {any} payload
+   */
+  emitEvent(type, payload) {
+    const ev = { type, payload, ts: new Date().toISOString() };
+    for (const fn of this.listeners) {
+      try {
+        fn(ev);
+      } catch {
+        // ignore listener errors
+      }
+    }
+    if (this.sseClients.size > 0) {
+      const frame = `data: ${JSON.stringify(ev)}\n\n`;
+      for (const res of this.sseClients) {
+        try {
+          res.write(frame);
+        } catch {
+          this.sseClients.delete(res);
+        }
+      }
+    }
   }
 
   /**
@@ -121,8 +188,52 @@ export class Orchestrator {
     const port = this.config.server?.port ?? 4789;
 
     this.httpServer = http.createServer(async (req, res) => {
+      const reqUrl = new URL(req.url || "/", `http://${host}`);
+      const urlPath = reqUrl.pathname;
+
+      const requiredToken = this.config.server?.authToken;
+      if (requiredToken && urlPath !== "/" && urlPath !== "/health") {
+        const auth = req.headers.authorization || "";
+        const qToken = reqUrl.searchParams.get("token");
+        if (auth !== `Bearer ${requiredToken}` && qToken !== requiredToken) {
+          res.statusCode = 401;
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify({ ok: false, error: "Unauthorized" }));
+          return;
+        }
+      }
+
+      if (req.method === "GET" && urlPath === "/") {
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.end(renderDashboardHtml());
+        return;
+      }
+
+      if (req.method === "GET" && urlPath === "/events") {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive"
+        });
+        res.write(": connected\n\n");
+        this.sseClients.add(res);
+        const hb = setInterval(() => {
+          try {
+            res.write(": ping\n\n");
+          } catch {
+            clearInterval(hb);
+            this.sseClients.delete(res);
+          }
+        }, 20000);
+        hb.unref();
+        req.on("close", () => {
+          clearInterval(hb);
+          this.sseClients.delete(res);
+        });
+        return;
+      }
+
       res.setHeader("Content-Type", "application/json");
-      const urlPath = (req.url || "/").split("?")[0];
 
       if (req.method === "GET" && urlPath === "/health") {
         res.end(
@@ -142,7 +253,67 @@ export class Orchestrator {
         return;
       }
 
-      if (req.method === "POST" && (urlPath === "/incoming" || urlPath === "/stop")) {
+      if (req.method === "GET" && urlPath === "/api/state") {
+        const cid = reqUrl.searchParams.get("chatId") || this.config.telegram.chatIds?.[0] || "";
+        const pins = cid ? await this.knowledge.listPins(cid) : [];
+        const notes = cid ? await this.knowledge.listNotes(cid) : [];
+        res.end(
+          JSON.stringify({
+            ok: true,
+            polling: this.config.telegram.polling !== false,
+            mode: this.config.orchestrator.mode,
+            maxTurns: this.config.orchestrator.maxTurns,
+            chatIds: this.config.telegram.chatIds || [],
+            rules: this.config.orchestrator.rules || [],
+            builtinRules: BUILTIN_ROOM_RULES,
+            agents: this.config.agents.map((a) => ({
+              id: a.id,
+              name: a.name,
+              username: a.username,
+              role: a.role,
+              adapterType: a.adapter?.type || "mock",
+              enabled: a.enabled !== false
+            })),
+            pins,
+            notes
+          })
+        );
+        return;
+      }
+
+      if (req.method === "GET" && urlPath === "/api/history") {
+        const cid = reqUrl.searchParams.get("chatId") || this.config.telegram.chatIds?.[0] || "";
+        const limit = Number.parseInt(reqUrl.searchParams.get("limit") || "40", 10) || 40;
+        const entries = cid ? await this.store.getRecent(cid, limit) : [];
+        res.end(JSON.stringify({ ok: true, chatId: cid, entries }));
+        return;
+      }
+
+      if (req.method === "GET" && urlPath === "/api/kb") {
+        const cid = reqUrl.searchParams.get("chatId") || this.config.telegram.chatIds?.[0] || "";
+        const noteName = reqUrl.searchParams.get("note");
+        if (!cid) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, error: "chatId is required" }));
+          return;
+        }
+        if (noteName) {
+          const content = await this.knowledge.readNote(cid, noteName);
+          if (!content) {
+            res.statusCode = 404;
+            res.end(JSON.stringify({ ok: false, error: "Note not found" }));
+            return;
+          }
+          res.end(JSON.stringify({ ok: true, content }));
+          return;
+        }
+        const pins = await this.knowledge.listPins(cid);
+        const notes = await this.knowledge.listNotes(cid);
+        res.end(JSON.stringify({ ok: true, chatId: cid, pins, notes }));
+        return;
+      }
+
+      if (req.method === "POST") {
         let raw = "";
         for await (const chunk of req) {
           raw += chunk;
@@ -173,34 +344,127 @@ export class Orchestrator {
           return;
         }
 
-        const chatId = String(body.chatId || this.config.telegram.chatIds?.[0] || "").trim();
-        const text = String(body.text || "").trim();
-        if (!chatId || !text) {
-          res.statusCode = 400;
+        if (urlPath === "/api/agent/toggle") {
+          const target = String(body.id || "").toLowerCase();
+          const found = this.config.agents.find((a) => a.id.toLowerCase() === target);
+          if (!found) {
+            res.statusCode = 404;
+            res.end(JSON.stringify({ ok: false, error: "Agent not found" }));
+            return;
+          }
+          found.enabled = body.enabled !== undefined ? Boolean(body.enabled) : found.enabled === false;
+          this.emitEvent("state_change", { agentId: found.id, enabled: found.enabled });
+          res.end(JSON.stringify({ ok: true, id: found.id, enabled: found.enabled }));
+          return;
+        }
+
+        if (urlPath === "/api/config") {
+          if (body.mode !== undefined) {
+            if (!VALID_MODES.has(body.mode)) {
+              res.statusCode = 400;
+              res.end(JSON.stringify({ ok: false, error: "Invalid mode" }));
+              return;
+            }
+            this.config.orchestrator.mode = body.mode;
+          }
+          if (body.maxTurns !== undefined) {
+            const n = Number.parseInt(body.maxTurns, 10);
+            if (!Number.isInteger(n) || n < 1 || n > 20) {
+              res.statusCode = 400;
+              res.end(JSON.stringify({ ok: false, error: "maxTurns must be 1..20" }));
+              return;
+            }
+            this.config.orchestrator.maxTurns = n;
+          }
+          if (typeof body.addRule === "string" && body.addRule.trim()) {
+            this.config.orchestrator.rules = [
+              ...(this.config.orchestrator.rules || []),
+              body.addRule.trim()
+            ];
+          }
+          if (Number.isInteger(body.delRuleIndex)) {
+            const rules = [...(this.config.orchestrator.rules || [])];
+            if (body.delRuleIndex >= 0 && body.delRuleIndex < rules.length) {
+              rules.splice(body.delRuleIndex, 1);
+              this.config.orchestrator.rules = rules;
+            }
+          }
+          if (this.onConfigChanged) {
+            await this.onConfigChanged(this.config).catch(() => {});
+          }
+          this.emitEvent("state_change", { mode: this.config.orchestrator.mode });
           res.end(
             JSON.stringify({
-              ok: false,
-              error: "Both chatId (or configured telegram.chatIds[0]) and text are required."
+              ok: true,
+              mode: this.config.orchestrator.mode,
+              maxTurns: this.config.orchestrator.maxTurns,
+              rules: this.config.orchestrator.rules || []
             })
           );
           return;
         }
 
-        try {
-          const result = await this.triggerMessage({
-            chatId,
-            text,
-            from: body.from || "User",
-            username: body.username,
-            messageId: body.messageId,
-            wait: Boolean(body.wait)
-          });
-          res.end(JSON.stringify(result));
-        } catch (err) {
-          res.statusCode = 500;
-          res.end(JSON.stringify({ ok: false, error: err.message }));
+        if (urlPath === "/api/pin") {
+          const cid = String(body.chatId || this.config.telegram.chatIds?.[0] || "").trim();
+          if (!cid) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ ok: false, error: "chatId is required" }));
+            return;
+          }
+          if (body.unpinIndex !== undefined) {
+            const removed = await this.knowledge.removePin(cid, Number(body.unpinIndex));
+            this.emitEvent("knowledge_change", { chatId: cid });
+            res.end(JSON.stringify({ ok: true, removed }));
+            return;
+          }
+          const added = await this.knowledge.addPin(cid, body.text, body.author || "Dashboard");
+          this.emitEvent("knowledge_change", { chatId: cid });
+          res.end(JSON.stringify({ ok: true, pin: added }));
+          return;
         }
-        return;
+
+        if (urlPath === "/api/hello") {
+          const cid = String(body.chatId || this.config.telegram.chatIds?.[0] || "").trim();
+          if (!cid) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ ok: false, error: "chatId is required" }));
+            return;
+          }
+          const result = await this.announceOnline(cid, { lang: body.lang, delayMs: body.delayMs });
+          res.end(JSON.stringify({ ok: true, ...result }));
+          return;
+        }
+
+        if (urlPath === "/incoming") {
+          const chatId = String(body.chatId || this.config.telegram.chatIds?.[0] || "").trim();
+          const text = String(body.text || "").trim();
+          if (!chatId || !text) {
+            res.statusCode = 400;
+            res.end(
+              JSON.stringify({
+                ok: false,
+                error: "Both chatId (or configured telegram.chatIds[0]) and text are required."
+              })
+            );
+            return;
+          }
+
+          try {
+            const result = await this.triggerMessage({
+              chatId,
+              text,
+              from: body.from || "User",
+              username: body.username,
+              messageId: body.messageId,
+              wait: Boolean(body.wait)
+            });
+            res.end(JSON.stringify(result));
+          } catch (err) {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ ok: false, error: err.message }));
+          }
+          return;
+        }
       }
 
       res.statusCode = 404;
@@ -221,12 +485,23 @@ export class Orchestrator {
   }
 
   /**
-   * Close the local HTTP relay server if running.
+   * Close the local HTTP relay server and terminate any open SSE streams cleanly.
    */
   async stopHttpServer() {
+    for (const res of this.sseClients) {
+      try {
+        res.end();
+      } catch {
+        // ignore
+      }
+    }
+    this.sseClients.clear();
     if (!this.httpServer) return;
     const srv = this.httpServer;
     this.httpServer = null;
+    if (typeof srv.closeAllConnections === "function") {
+      srv.closeAllConnections();
+    }
     await new Promise((resolve) => srv.close(() => resolve()));
   }
 
@@ -407,7 +682,7 @@ export class Orchestrator {
       }
     }
 
-    await this.store.append(cid, {
+    const appendedUser = await this.store.append(cid, {
       speaker: from,
       username: username || undefined,
       role: "user",
@@ -415,6 +690,7 @@ export class Orchestrator {
       text: trimmed,
       telegramMessageId: messageId ?? null
     });
+    this.emitEvent("message", appendedUser);
 
     const existingRound = this.activeRounds.get(cid);
     if (existingRound) {
@@ -552,6 +828,10 @@ export class Orchestrator {
           return true;
         }
         this.config.orchestrator.mode = nextMode;
+        if (this.onConfigChanged) {
+          await this.onConfigChanged(this.config).catch(() => {});
+        }
+        this.emitEvent("state_change", { mode: nextMode });
         await sendInfo(`⚙️ Routing mode switched to: ${nextMode}`);
         return true;
       }
@@ -564,6 +844,10 @@ export class Orchestrator {
           return true;
         }
         this.config.orchestrator.maxTurns = n;
+        if (this.onConfigChanged) {
+          await this.onConfigChanged(this.config).catch(() => {});
+        }
+        this.emitEvent("state_change", { maxTurns: n });
         await sendInfo(`🔢 Max turns per prompt set to: ${n}`);
         return true;
       }
@@ -581,6 +865,7 @@ export class Orchestrator {
           return true;
         }
         found.enabled = cmd === "/unmute";
+        this.emitEvent("state_change", { agentId: found.id, enabled: found.enabled });
         await sendInfo(
           `${found.enabled ? "🔊 Unmuted" : "🔇 Muted"} ${found.name} (@${found.username || found.id})`
         );
@@ -604,14 +889,156 @@ export class Orchestrator {
           this.activeRounds.delete(chatId);
         }
         await this.store.clear(chatId);
+        this.emitEvent("state_change", { reset: chatId });
         await sendInfo("🧹 Shared conversation history cleared for this chat.");
+        return true;
+      }
+      case "/pin": {
+        const fact = args.join(" ").trim();
+        if (!fact) {
+          await sendInfo("Usage: /pin <important fact to remember>");
+          return true;
+        }
+        await this.knowledge.addPin(chatId, fact, "User");
+        this.emitEvent("knowledge_change", { chatId });
+        await sendInfo(`📌 Pinned for this group: ${fact}`);
+        return true;
+      }
+      case "/pins": {
+        const pins = await this.knowledge.listPins(chatId);
+        if (pins.length === 0) {
+          await sendInfo("📌 No pinned facts yet. Add one with `/pin <fact>`.");
+          return true;
+        }
+        await sendInfo(
+          `📌 Pinned Facts:\n${pins.map((p, i) => `${i + 1}. ${p.text}`).join("\n")}`
+        );
+        return true;
+      }
+      case "/unpin": {
+        const n = Number.parseInt(args[0], 10);
+        const removed = await this.knowledge.removePin(chatId, n);
+        if (!removed) {
+          await sendInfo("Usage: /unpin <number> (use /pins to see numbers)");
+          return true;
+        }
+        this.emitEvent("knowledge_change", { chatId });
+        await sendInfo(`🗑️ Unpinned: ${removed.text}`);
+        return true;
+      }
+      case "/kb":
+      case "/notes": {
+        const query = args.join(" ").trim();
+        if (query) {
+          const content = await this.knowledge.readNote(chatId, query);
+          if (!content) {
+            await sendInfo(`Note "${query}" not found. Use /kb to list notes.`);
+            return true;
+          }
+          await sendInfo(content.slice(0, 3800));
+          return true;
+        }
+        const notes = await this.knowledge.listNotes(chatId);
+        const pins = await this.knowledge.listPins(chatId);
+        const dirHint = this.knowledge.getChatDir(chatId);
+        const lines = [
+          `📚 Shared Knowledge (${pins.length} pins, ${notes.length} notes)`,
+          dirHint ? `Folder: ${dirHint}` : null,
+          notes.length > 0
+            ? notes.map((n) => `• ${n.title} (${n.slug}) — ${n.preview}`).join("\n")
+            : "No shared notes yet. Agents can save notes with [[NOTE: title | content]]."
+        ].filter(Boolean);
+        await sendInfo(lines.join("\n\n"));
+        return true;
+      }
+      case "/rules": {
+        const custom = this.config.orchestrator.rules || [];
+        const all = [
+          ...BUILTIN_ROOM_RULES.map((r, i) => `${i + 1}. [Built-in] ${r}`),
+          ...custom.map((r, i) => `${BUILTIN_ROOM_RULES.length + i + 1}. [Custom #${i + 1}] ${r}`)
+        ];
+        await sendInfo(
+          `📜 Room Rules:\n${all.join("\n")}\n\nManage: /rule add <text> | /rule del <custom#> | /rule clear`
+        );
+        return true;
+      }
+      case "/rule": {
+        const sub = (args[0] || "").toLowerCase();
+        const rest = args.slice(1).join(" ").trim();
+        if (sub === "add" && rest) {
+          this.config.orchestrator.rules = [...(this.config.orchestrator.rules || []), rest];
+          if (this.onConfigChanged) {
+            await this.onConfigChanged(this.config).catch(() => {});
+          }
+          this.emitEvent("state_change", { rules: this.config.orchestrator.rules });
+          await sendInfo(`✅ Added room rule #${this.config.orchestrator.rules.length}: ${rest}`);
+          return true;
+        }
+        if ((sub === "del" || sub === "rm" || sub === "remove") && rest) {
+          const idx = Number.parseInt(rest, 10) - 1;
+          const rules = [...(this.config.orchestrator.rules || [])];
+          if (!Number.isInteger(idx) || idx < 0 || idx >= rules.length) {
+            await sendInfo("Invalid custom rule number. Use /rules to inspect.");
+            return true;
+          }
+          const [removed] = rules.splice(idx, 1);
+          this.config.orchestrator.rules = rules;
+          if (this.onConfigChanged) {
+            await this.onConfigChanged(this.config).catch(() => {});
+          }
+          this.emitEvent("state_change", { rules });
+          await sendInfo(`🗑️ Removed custom rule: ${removed}`);
+          return true;
+        }
+        if (sub === "clear") {
+          this.config.orchestrator.rules = [];
+          if (this.onConfigChanged) {
+            await this.onConfigChanged(this.config).catch(() => {});
+          }
+          this.emitEvent("state_change", { rules: [] });
+          await sendInfo("🧹 Cleared all custom room rules.");
+          return true;
+        }
+        await sendInfo("Usage: /rule add <text> | /rule del <custom#> | /rule clear");
+        return true;
+      }
+      case "/summary":
+      case "/recap": {
+        const history = await this.store.getRecent(chatId, this.config.orchestrator.contextWindow);
+        if (history.length === 0) {
+          await sendInfo("No conversation history to summarize yet.");
+          return true;
+        }
+        const enabled = this.config.agents.filter((a) => a.enabled !== false);
+        const finalizer =
+          (this.config.orchestrator.finalizerAgentId &&
+            enabled.find((a) => a.id === this.config.orchestrator.finalizerAgentId)) ||
+          enabled[0];
+        if (!finalizer) {
+          await sendInfo("No active agents available to summarize.");
+          return true;
+        }
+        const summaryPrompt =
+          "Summarize the recent group discussion into 3-6 concise bullet points (decisions, open questions, next actions). Reply in the user's language.";
+        const raw = await this.adapterRunner(finalizer, {
+          chatId,
+          systemPrompt: summaryPrompt,
+          userPrompt: buildUserPrompt({ history, agent: finalizer }),
+          history,
+          agents: this.config.agents,
+          timeoutMs: this.config.orchestrator.agentTimeoutMs
+        });
+        const clean = parseControlTokens(raw).text || raw.trim();
+        await this.telegram.sendMessage(finalizer.botToken, chatId, `📋 Summary:\n${clean}`);
         return true;
       }
       case "/status": {
         const recent = await this.store.getRecent(chatId);
+        const pins = await this.knowledge.listPins(chatId);
+        const notes = await this.knowledge.listNotes(chatId);
         const activeCount = this.config.agents.filter((a) => a.enabled !== false).length;
         await sendInfo(
-          `📊 Status\n• Chat ID: ${chatId}\n• Mode: ${this.config.orchestrator.mode}\n• Max Turns: ${this.config.orchestrator.maxTurns}\n• Active Agents: ${activeCount}/${this.config.agents.length}\n• Stored Messages: ${recent.length}`
+          `📊 Status\n• Chat ID: ${chatId}\n• Mode: ${this.config.orchestrator.mode}\n• Max Turns: ${this.config.orchestrator.maxTurns}\n• Active Agents: ${activeCount}/${this.config.agents.length}\n• Stored Messages: ${recent.length}\n• Knowledge: ${pins.length} pins, ${notes.length} notes\n• Custom Rules: ${(this.config.orchestrator.rules || []).length}`
         );
         return true;
       }
@@ -623,16 +1050,20 @@ export class Orchestrator {
       case "/help": {
         await sendInfo(
           [
-            "📖 Agent Live Chat Commands",
+            "📖 TALC Group Commands",
             "/connect — Verify group & agent bots",
-            "/hello — Have every active bot say hello in the group",
+            "/hello — Have every active bot check in",
             "/agents — List active/muted agents",
-            "/mode <mention-first|round-robin|mention-only> — Switch turn routing",
-            "/turns <1-20> — Set max turns per message",
+            "/mode <mention-first|round-robin|mention-only> — Switch routing",
+            "/turns <1-20> — Set max turns per prompt",
             "/mute <agent> | /unmute <agent> — Toggle an agent",
+            "/pin <fact> | /pins | /unpin <#> — Manage pinned room facts",
+            "/kb [note] — List or read shared knowledge notes",
+            "/rules | /rule add <text> | /rule del <#> — Manage room rules",
+            "/summary — Summarize recent group conversation",
             "/stop — Halt ongoing agent conversation",
             "/reset — Clear shared history",
-            "/status — Show current orchestrator status"
+            "/status — Show current status"
           ].join("\n")
         );
         return true;
@@ -683,6 +1114,14 @@ export class Orchestrator {
         await this.telegram.sendChatAction(agent.botToken, chatId, "typing").catch(() => {});
         await this.telegram.sendMessage(agent.botToken, chatId, text);
         announcedAgents.push(agent.id);
+        this.emitEvent("message", {
+          chatId: String(chatId),
+          speaker: agent.name,
+          username: agent.username || agent.id,
+          role: "agent",
+          agentId: agent.id,
+          text
+        });
         this.logger.info(`[hello] ${agent.name} (@${agent.username || agent.id}) checked in.`);
       } catch (err) {
         this.logger.warn(`[warn] announceOnline failed for "${agent.id}": ${err.message}`);
@@ -705,6 +1144,7 @@ export class Orchestrator {
     router.initRound({ triggerText, agents: this.config.agents });
 
     let lastMsgId = replyToMessageId;
+    const roundSignatures = new Set();
 
     while (!signal.aborted) {
       const agent = router.nextSpeaker(this.config.agents);
@@ -714,13 +1154,21 @@ export class Orchestrator {
         chatId,
         this.config.orchestrator.contextWindow
       );
+      const pins = await this.knowledge.listPins(chatId);
+      const notes = await this.knowledge.listNotes(chatId);
 
       const systemPrompt = buildSystemPrompt({
         agent,
         agents: this.config.agents,
-        mode: this.config.orchestrator.mode
+        mode: this.config.orchestrator.mode,
+        rules: this.config.orchestrator.rules || [],
+        pins,
+        notes,
+        sharedChatDir: this.knowledge.getChatDir(chatId)
       });
       const userPrompt = buildUserPrompt({ history, agent });
+
+      this.emitEvent("turn_start", { chatId, agentId: agent.id, agentName: agent.name });
 
       // Periodic typing indicator while agent thinks
       const sendTyping = () =>
@@ -744,6 +1192,12 @@ export class Orchestrator {
         clearInterval(typingTimer);
         if (signal.aborted) break;
         this.logger.error(`[agent ${agent.id} error] ${err.message}`);
+        this.emitEvent("turn_error", {
+          chatId,
+          agentId: agent.id,
+          agentName: agent.name,
+          error: err.message
+        });
         router.recordOutcome({
           speakerId: agent.id,
           outcome: { action: "pass", text: "" },
@@ -756,22 +1210,61 @@ export class Orchestrator {
 
       if (signal.aborted) break;
 
-      const outcome = parseControlTokens(rawReply);
+      const parsedOutcome = parseControlTokens(rawReply);
+
+      // Extract optional [[PIN: ...]] / [[NOTE: title | content]] tags
+      let cleanText = parsedOutcome.text;
+      if (parsedOutcome.action !== "pass" && parsedOutcome.text) {
+        const extracted = extractKnowledgeTags(parsedOutcome.text);
+        cleanText = extracted.cleanText;
+        for (const fact of extracted.pins) {
+          await this.knowledge.addPin(chatId, fact, agent.name);
+        }
+        for (const note of extracted.notes) {
+          await this.knowledge.saveNote(chatId, { ...note, author: agent.name });
+        }
+        if (extracted.pins.length > 0 || extracted.notes.length > 0) {
+          this.emitEvent("knowledge_change", { chatId });
+        }
+      }
+
+      // Suppress near-identical duplicate replies within the same round
+      const sig = normalizeForDedup(cleanText);
+      const isDuplicate =
+        this.config.orchestrator.dedupReplies !== false &&
+        sig.length >= 16 &&
+        roundSignatures.has(sig);
+
+      const finalOutcome =
+        isDuplicate || parsedOutcome.action === "pass" || !cleanText
+          ? { action: "pass", text: "" }
+          : { action: parsedOutcome.action, text: cleanText };
+
       router.recordOutcome({
         speakerId: agent.id,
-        outcome,
+        outcome: finalOutcome,
         agents: this.config.agents
       });
 
-      if (outcome.action === "pass" || !outcome.text) {
-        this.logger.info(`[turn] ${agent.name} -> [PASS]`);
+      if (finalOutcome.action === "pass" || !finalOutcome.text) {
+        this.emitEvent("turn_pass", {
+          chatId,
+          agentId: agent.id,
+          agentName: agent.name,
+          deduped: isDuplicate
+        });
+        this.logger.info(
+          `[turn] ${agent.name} -> [PASS${isDuplicate ? " (duplicate suppressed)" : ""}]`
+        );
         continue;
       }
+
+      if (sig) roundSignatures.add(sig);
 
       const sentList = await this.telegram.sendMessage(
         agent.botToken,
         chatId,
-        outcome.text,
+        finalOutcome.text,
         {
           replyToMessageId: this.config.orchestrator.replyToPrevious
             ? lastMsgId
@@ -784,20 +1277,21 @@ export class Orchestrator {
         lastMsgId = sentList[0].message_id;
       }
 
-      await this.store.append(chatId, {
+      const appended = await this.store.append(chatId, {
         speaker: agent.name,
         username: agent.username || agent.id,
         role: "agent",
         agentId: agent.id,
-        text: outcome.text,
+        text: finalOutcome.text,
         telegramMessageId: lastMsgId ?? null
       });
+      this.emitEvent("message", appended);
 
       this.logger.info(
-        `[turn ${router.turnCount}/${router.maxTurns}] ${agent.name}: ${outcome.text.slice(0, 90)}${outcome.text.length > 90 ? "..." : ""}`
+        `[turn ${router.turnCount}/${router.maxTurns}] ${agent.name}: ${finalOutcome.text.slice(0, 90)}${finalOutcome.text.length > 90 ? "..." : ""}`
       );
 
-      if (outcome.action === "done" || router.finished) break;
+      if (finalOutcome.action === "done" || router.finished) break;
 
       const cooldownMs = this.config.orchestrator.cooldownMs ?? 600;
       if (cooldownMs > 0) {

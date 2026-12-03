@@ -18,7 +18,8 @@ export const DEFAULT_CONFIG = {
     enabled: false, // Auto-enabled when telegram.polling === false
     host: "127.0.0.1",
     port: 4789,
-    dedupWindowMs: 4000
+    dedupWindowMs: 4000,
+    authToken: ""
   },
   orchestrator: {
     mode: "mention-first", // "mention-first" | "round-robin" | "mention-only"
@@ -28,8 +29,12 @@ export const DEFAULT_CONFIG = {
     agentTimeoutMs: 60000,
     autoContinue: true,
     allowHumanInterrupt: true,
+    dedupReplies: true,
+    finalizerAgentId: null,
+    rules: [],
     greetingLang: "ko",
-    historyDir: "./data/history"
+    historyDir: "./data/history",
+    sharedDir: "./data/shared"
   },
   agents: []
 };
@@ -58,7 +63,10 @@ export function normalizeConfig(raw) {
   };
   const orchestrator = {
     ...DEFAULT_CONFIG.orchestrator,
-    ...(cfg.orchestrator || {})
+    ...(cfg.orchestrator || {}),
+    rules: Array.isArray(cfg.orchestrator?.rules)
+      ? cfg.orchestrator.rules.map((r) => String(r).trim()).filter(Boolean)
+      : []
   };
   const agents = Array.isArray(cfg.agents)
     ? cfg.agents.map((a) => ({
