@@ -1,0 +1,14 @@
+# Secrets & local runtime config
+.env
+.env.local
+.env.*.local
+agent-chat.config.json
+
+# Runtime history & logs
+data/
+*.log
+
+# Dependencies & OS artifacts
+node_modules/
+.DS_Store
+Thumbs.db

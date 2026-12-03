@@ -1,0 +1,65 @@
+{
+  "telegram": {
+    "chatIds": [],
+    "autoBindGroup": true,
+    "listenerAgentId": "openclaw",
+    "pollTimeoutSec": 25,
+    "dropPendingUpdates": true,
+    "replyToPrevious": false
+  },
+  "orchestrator": {
+    "mode": "mention-first",
+    "maxTurns": 6,
+    "cooldownMs": 600,
+    "contextWindow": 30,
+    "agentTimeoutMs": 60000,
+    "autoContinue": true,
+    "allowHumanInterrupt": true,
+    "historyDir": "./data/history"
+  },
+  "agents": [
+    {
+      "id": "openclaw",
+      "name": "OpenClaw",
+      "botToken": "${TELEGRAM_TOKEN_OPENCLAW}",
+      "username": "openclaw_bot",
+      "role": "General coordinator and architecture planner",
+      "enabled": true,
+      "adapter": {
+        "type": "cli",
+        "command": "openclaw",
+        "args": [],
+        "inputMode": "stdin"
+      }
+    },
+    {
+      "id": "hermes",
+      "name": "Hermes",
+      "botToken": "${TELEGRAM_TOKEN_HERMES}",
+      "username": "hermes_bot",
+      "role": "Fast researcher, devil's advocate, and verifier",
+      "enabled": true,
+      "adapter": {
+        "type": "openai",
+        "baseUrl": "http://127.0.0.1:11434/v1",
+        "apiKey": "",
+        "model": "llama3.2",
+        "temperature": 0.4
+      }
+    },
+    {
+      "id": "jcode",
+      "name": "jcode",
+      "botToken": "${TELEGRAM_TOKEN_JCODE}",
+      "username": "jcode_bot",
+      "role": "Implementation engineer and code reviewer",
+      "enabled": true,
+      "adapter": {
+        "type": "cli",
+        "command": "jcode",
+        "args": [],
+        "inputMode": "stdin"
+      }
+    }
+  ]
+}

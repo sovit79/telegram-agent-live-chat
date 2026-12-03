@@ -1,0 +1,32 @@
+{
+  "name": "agent-live-chat",
+  "version": "0.1.0",
+  "description": "Zero-dependency local multi-agent orchestrator so AI bots (OpenClaw, Hermes, jcode, etc.) can talk to each other in real time inside a Telegram group.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "agent-live-chat": "./bin/cli.mjs"
+  },
+  "scripts": {
+    "start": "node bin/cli.mjs up",
+    "init": "node bin/cli.mjs init",
+    "discover": "node bin/cli.mjs discover",
+    "doctor": "node bin/cli.mjs doctor",
+    "demo": "node bin/cli.mjs demo",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "telegram",
+    "multi-agent",
+    "orchestrator",
+    "openclaw",
+    "hermes",
+    "jcode",
+    "ai-agents",
+    "bot-to-bot"
+  ],
+  "license": "MIT",
+  "dependencies": {}
+}
