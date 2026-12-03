@@ -8,6 +8,7 @@ import { runDemo } from "../src/demo.mjs";
 import {
   printDiscovery,
   runDoctor,
+  runHello,
   runInitWizard,
   runOrchestratorLoop,
   runQuickConnect,
@@ -23,6 +24,8 @@ function parseArgs(argv) {
     config: "agent-chat.config.json",
     env: ".env",
     noStart: false,
+    noAnnounce: false,
+    announce: false,
     relay: false
   };
   const positional = [];
@@ -45,6 +48,8 @@ function parseArgs(argv) {
       flags.port = Number.parseInt(argv[++i], 10);
     } else if (arg === "--from" && argv[i + 1]) {
       flags.from = argv[++i];
+    } else if (arg === "--lang" && argv[i + 1]) {
+      flags.lang = argv[++i];
     } else if (arg === "--config" && argv[i + 1]) {
       flags.config = argv[++i];
     } else if (arg === "--env" && argv[i + 1]) {
@@ -53,6 +58,10 @@ function parseArgs(argv) {
       flags.once = argv[++i];
     } else if (arg === "--no-start") {
       flags.noStart = true;
+    } else if (arg === "--no-announce") {
+      flags.noAnnounce = true;
+    } else if (arg === "--announce") {
+      flags.announce = true;
     } else if (arg === "--relay") {
       flags.relay = true;
     } else if (!arg.startsWith("-")) {
@@ -74,6 +83,7 @@ Commands:
   up (default)   Start orchestrator (interactive wizard if config missing & TTY attached)
   init           Interactive Auto-Connect Wizard (discovers local agents & verifies bots)
   connect        One-command non-interactive setup & start via --bot flags
+  hello          Have every active bot post a friendly online check-in greeting to the group
   say "<text>"   One-shot trigger: run 1 multi-agent round in Telegram with ZERO polling conflicts
   discover       Scan PATH and localhost ports for AI CLIs & local LLM servers
   doctor         Verify Node, config, bot tokens, Privacy Mode, and group membership
@@ -86,6 +96,9 @@ Options:
   --relay        Zero-Conflict Relay Mode (polling OFF + local HTTP /incoming; safe with Hermes/OpenClaw gateways)
   --port <n>     Local HTTP relay server port (default: 4789)
   --from <name>  Speaker display name for 'say' (default: User)
+  --lang <l>     Greeting language for 'hello'/'connect': ko (default) | en
+  --announce     With 'up', have every bot say hello on startup
+  --no-announce  With 'connect --chat', skip automatic online check-in greetings
   --mode <m>     mention-first (default) | round-robin | mention-only
   --turns <n>    Max turns per user message (default: 6)
   --config <p>   Config file path (default: ./agent-chat.config.json)
@@ -102,6 +115,7 @@ Examples:
     --bot openclaw:123456:ABC:cli:openclaw \\
     --bot hermes:234567:DEF:cli:hermes \\
     --bot jcode:345678:GHI:cli:jcode
+  node bin/cli.mjs hello --chat -100123456
   node bin/cli.mjs say --chat -100123456 "이 주제 같이 토론해봐"
 `);
 }
@@ -144,9 +158,20 @@ async function main() {
         maxTurns: flags.turns,
         relay: flags.relay,
         port: flags.port,
+        noAnnounce: flags.noAnnounce,
+        lang: flags.lang,
         configPath,
         envPath,
         noStart: flags.noStart
+      });
+      break;
+
+    case "hello":
+      await runHello({
+        configPath,
+        envPath,
+        chatId: flags.chat,
+        lang: flags.lang
       });
       break;
 
@@ -188,6 +213,9 @@ async function main() {
       }
       if (flags.port) {
         config.server = { ...(config.server || {}), enabled: true, port: flags.port };
+      }
+      if (flags.announce) {
+        config.telegram.announceOnStart = true;
       }
       await runOrchestratorLoop({ config, configPath });
       break;

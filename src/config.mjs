@@ -6,6 +6,7 @@ import { interpolateEnv, loadEnvFile } from "./env.mjs";
 export const DEFAULT_CONFIG = {
   telegram: {
     polling: true, // Set false for Zero-Conflict Relay Mode when existing gateways poll Telegram
+    announceOnStart: false,
     chatIds: [],
     autoBindGroup: true,
     listenerAgentId: null,
@@ -27,6 +28,7 @@ export const DEFAULT_CONFIG = {
     agentTimeoutMs: 60000,
     autoContinue: true,
     allowHumanInterrupt: true,
+    greetingLang: "ko",
     historyDir: "./data/history"
   },
   agents: []

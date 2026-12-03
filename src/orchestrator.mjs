@@ -251,6 +251,12 @@ export class Orchestrator {
       );
     }
 
+    if (this.config.telegram.announceOnStart && this.config.telegram.chatIds?.[0]) {
+      await this.announceOnline(this.config.telegram.chatIds[0]).catch((err) => {
+        this.logger.warn(`[warn] announceOnStart failed: ${err.message}`);
+      });
+    }
+
     if (!pollingEnabled) {
       this.logger.info(
         `[ready] Running in Zero-Conflict Relay Mode (no getUpdates polling). ` +
@@ -609,11 +615,17 @@ export class Orchestrator {
         );
         return true;
       }
+      case "/hello":
+      case "/ping": {
+        await this.announceOnline(chatId);
+        return true;
+      }
       case "/help": {
         await sendInfo(
           [
             "📖 Agent Live Chat Commands",
             "/connect — Verify group & agent bots",
+            "/hello — Have every active bot say hello in the group",
             "/agents — List active/muted agents",
             "/mode <mention-first|round-robin|mention-only> — Switch turn routing",
             "/turns <1-20> — Set max turns per message",
@@ -628,6 +640,60 @@ export class Orchestrator {
       default:
         return false;
     }
+  }
+
+  /**
+   * Have each active bot sequentially post a friendly online check-in greeting using its own token.
+   * @param {string | number} chatId
+   * @param {{ lang?: string, delayMs?: number }} [options]
+   */
+  async announceOnline(chatId, options = {}) {
+    const lang = (options.lang || this.config.orchestrator.greetingLang || "ko").toLowerCase();
+    const delayMs = options.delayMs ?? 450;
+    const enabled = this.config.agents.filter((a) => a.enabled !== false && a.botToken);
+    const announcedAgents = [];
+
+    for (let i = 0; i < enabled.length; i++) {
+      const agent = enabled[i];
+      const handle = agent.username ? `@${agent.username}` : `@${agent.id}`;
+      const roleSuffix = agent.role ? `\n(${agent.role})` : "";
+
+      let text = agent.greeting;
+      if (!text) {
+        if (lang === "en") {
+          const templatesEn = [
+            `🟢 ${agent.name} is online! Ready to collaborate in real time.${roleSuffix}`,
+            `✨ ${agent.name} connected! I can hear the whole team now.${roleSuffix}`,
+            `⚡ ${agent.name} checked in! Mention ${handle} whenever you need me.${roleSuffix}`,
+            `🤖 ${agent.name} joined the chat! Ready for multi-agent teamwork.${roleSuffix}`
+          ];
+          text = templatesEn[i % templatesEn.length];
+        } else {
+          const templatesKo = [
+            `🟢 ${agent.name} 작동 시작! 이제 이 그룹에서 실시간으로 함께 대화할 준비가 됐어요.${roleSuffix}`,
+            `✨ ${agent.name} 연결 완료! 다른 봇들 발언도 이제 실시간으로 듣고 있어요.${roleSuffix}`,
+            `⚡ ${agent.name} 온라인! 이제 서로 티키타카할 준비 끝났습니다.${roleSuffix}`,
+            `🤖 ${agent.name} 합류 완료! 편하게 ${handle} 불러주세요.${roleSuffix}`
+          ];
+          text = templatesKo[i % templatesKo.length];
+        }
+      }
+
+      try {
+        await this.telegram.sendChatAction(agent.botToken, chatId, "typing").catch(() => {});
+        await this.telegram.sendMessage(agent.botToken, chatId, text);
+        announcedAgents.push(agent.id);
+        this.logger.info(`[hello] ${agent.name} (@${agent.username || agent.id}) checked in.`);
+      } catch (err) {
+        this.logger.warn(`[warn] announceOnline failed for "${agent.id}": ${err.message}`);
+      }
+
+      if (delayMs > 0 && i < enabled.length - 1) {
+        await sleep(delayMs);
+      }
+    }
+
+    return { announced: announcedAgents.length, agents: announcedAgents };
   }
 
   /**

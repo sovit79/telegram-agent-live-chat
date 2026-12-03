@@ -376,6 +376,11 @@ export async function runInitWizard({ configPath, envPath, telegram = new Telegr
     console.log(c.green(`\n✓ Saved secrets to ${path.basename(envPath)}`));
     console.log(c.green(`✓ Saved config to ${path.basename(configPath)}`));
 
+    if (chatIds[0]) {
+      console.log(c.cyan("\n👋 Sending per-bot online check-in greetings to the group..."));
+      await runHello({ configPath, envPath, chatId: chatIds[0], telegram }).catch(() => {});
+    }
+
     const startNow = (await rl.question("\n지금 바로 오케스트레이터를 실행할까요? [Y/n]: ")).trim().toLowerCase();
     rl.close();
 
@@ -400,6 +405,8 @@ export async function runInitWizard({ configPath, envPath, telegram = new Telegr
  *   maxTurns?: number,
  *   relay?: boolean,
  *   port?: number,
+ *   noAnnounce?: boolean,
+ *   lang?: string,
  *   configPath: string,
  *   envPath: string,
  *   noStart?: boolean,
@@ -450,7 +457,8 @@ export async function runQuickConnect(opts) {
     orchestrator: {
       ...DEFAULT_CONFIG.orchestrator,
       ...(opts.mode ? { mode: opts.mode } : {}),
-      ...(opts.maxTurns ? { maxTurns: opts.maxTurns } : {})
+      ...(opts.maxTurns ? { maxTurns: opts.maxTurns } : {}),
+      ...(opts.lang ? { greetingLang: opts.lang } : {})
     },
     agents
   };
@@ -463,6 +471,16 @@ export async function runQuickConnect(opts) {
       `✓ Connected ${agents.length} bots (${relayMode ? "Zero-Conflict Relay Mode" : "Polling Mode"}) and saved ${path.basename(opts.configPath)} & ${path.basename(opts.envPath)}.`
     )
   );
+
+  if (opts.chatId && !opts.noAnnounce) {
+    await runHello({
+      configPath: opts.configPath,
+      envPath: opts.envPath,
+      chatId: opts.chatId,
+      lang: opts.lang,
+      telegram
+    });
+  }
 
   if (!opts.noStart) {
     const resolved = await loadConfig(opts.configPath, { envPath: opts.envPath });
@@ -638,4 +656,38 @@ export async function runSay({
     wait: true
   });
   console.log(c.green(`✓ Completed round in chat ${targetChatId} (${result.turns ?? 0} turns).`));
+}
+
+/**
+ * Have every enabled bot post a friendly online check-in greeting in the Telegram group.
+ * @param {{
+ *   configPath: string,
+ *   envPath: string,
+ *   chatId?: string,
+ *   lang?: string,
+ *   telegram?: TelegramClient
+ * }} opts
+ */
+export async function runHello({
+  configPath,
+  envPath,
+  chatId,
+  lang,
+  telegram = new TelegramClient()
+}) {
+  const config = await loadConfig(configPath, { envPath });
+  config.telegram.polling = false;
+  config.server = { ...(config.server || {}), enabled: false };
+
+  const targetChatId = String(chatId || config.telegram.chatIds?.[0] || "").trim();
+  if (!targetChatId) {
+    throw new Error("No target chat ID. Pass --chat <chat_id> or configure telegram.chatIds[0].");
+  }
+
+  const store = new SharedContextStore({ historyDir: null });
+  const orchestrator = new Orchestrator({ config, telegram, store });
+  await orchestrator.initBots();
+  const res = await orchestrator.announceOnline(targetChatId, { lang });
+  console.log(c.green(`✓ ${res.announced} bots checked in to chat ${targetChatId}.`));
+  return res;
 }

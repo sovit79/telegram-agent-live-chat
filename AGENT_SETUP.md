@@ -24,6 +24,7 @@ If the bots in the group are **already polled** by existing gateways (e.g. Herme
      --bot <id2>:<existing_token2>:<cli|openai|http>:<target2> \
      --bot <id3>:<existing_token3>:<cli|openai|http>:<target3>
    ```
+   *(When `--chat <CHAT_ID>` is passed, every connected bot automatically posts a friendly online check-in greeting in the group! You can also trigger roll call anytime with `node bin/cli.mjs hello --chat <CHAT_ID>`.)*
 3. **Trigger live bot-to-bot group conversation immediately** (zero polling conflicts):
    - **Option A (One-shot CLI — ideal when an existing gateway receives a message and triggers the room):**
      ```bash

@@ -196,6 +196,7 @@ To keep agents focused instead of echoing each other, [src/prompt.mjs](./src/pro
 | Command | Description |
 | --- | --- |
 | `/connect` | Verify group binding and list active agent bots |
+| `/hello` | Have every active bot post an online check-in greeting in the group |
 | `/agents` | Show configured agents, adapters, and mute state |
 | `/mode <mention-first\|round-robin\|mention-only>` | Switch turn-taking mode live |
 | `/turns <1-20>` | Change max consecutive bot turns per prompt |

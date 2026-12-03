@@ -371,3 +371,65 @@ test("Zero-Conflict Relay Mode never calls getUpdates/deleteWebhook, serves HTTP
     await new Promise((resolve) => mockTg.server.close(resolve));
   }
 });
+
+test("announceOnline and /hello make each active bot greet the group using its own token", async () => {
+  const mockTg = createMockTelegramServer();
+  await new Promise((resolve) => mockTg.server.listen(0, "127.0.0.1", resolve));
+  const addr = mockTg.server.address();
+  const telegram = new TelegramClient({ apiBase: `http://127.0.0.1:${addr.port}` });
+
+  const config = {
+    telegram: {
+      polling: false,
+      chatIds: ["-100888"],
+      autoBindGroup: false,
+      listenerAgentId: "openclaw",
+      dropPendingUpdates: true,
+      replyToPrevious: false
+    },
+    orchestrator: {
+      mode: "mention-first",
+      maxTurns: 4,
+      cooldownMs: 0,
+      contextWindow: 30,
+      agentTimeoutMs: 5000,
+      autoContinue: true,
+      allowHumanInterrupt: true,
+      greetingLang: "ko"
+    },
+    agents: [
+      { id: "openclaw", name: "OpenClaw", botToken: TOKENS.openclaw, role: "Coordinator", enabled: true, adapter: { type: "mock" } },
+      { id: "hermes", name: "Hermes", botToken: TOKENS.hermes, role: "Reviewer", enabled: true, adapter: { type: "mock" } },
+      { id: "jcode", name: "jcode", botToken: TOKENS.jcode, role: "Muted", enabled: false, adapter: { type: "mock" } }
+    ]
+  };
+
+  const store = new SharedContextStore({ historyDir: null, contextWindow: 30 });
+  const silentLogger = { info: () => {}, warn: () => {}, error: () => {} };
+  const orchestrator = new Orchestrator({ config, telegram, store, logger: silentLogger });
+
+  try {
+    await orchestrator.initBots();
+
+    const res = await orchestrator.announceOnline("-100888", { delayMs: 0 });
+    assert.equal(res.announced, 2);
+    assert.deepEqual(res.agents, ["openclaw", "hermes"]);
+
+    assert.equal(mockTg.sentMessages.length, 2);
+    assert.equal(mockTg.sentMessages[0].token, TOKENS.openclaw);
+    assert.match(mockTg.sentMessages[0].text, /OpenClaw/);
+    assert.equal(mockTg.sentMessages[1].token, TOKENS.hermes);
+    assert.match(mockTg.sentMessages[1].text, /Hermes/);
+
+    // Verify typing indicator was sent for each active bot
+    assert.ok(mockTg.chatActions.some((a) => a.username === "openclaw_bot" && a.action === "typing"));
+    assert.ok(mockTg.chatActions.some((a) => a.username === "hermes_bot" && a.action === "typing"));
+
+    // /hello slash command also triggers roll call
+    await orchestrator.triggerMessage({ chatId: "-100888", text: "/hello", from: "usdt" });
+    assert.equal(mockTg.sentMessages.length, 4);
+  } finally {
+    orchestrator.stop();
+    await new Promise((resolve) => mockTg.server.close(resolve));
+  }
+});

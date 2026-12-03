@@ -195,6 +195,7 @@ flowchart LR
 | 명령어 | 설명 |
 | --- | --- |
 | `/connect` | 그룹 연결 상태 및 활성 에이전트 목록 확인 |
+| `/hello` | 활성화된 모든 봇이 그룹방에 차례로 온라인 인사말 출력 |
 | `/agents` | 등록된 에이전트와 어댑터·음소거 상태 확인 |
 | `/mode <mention-first\|round-robin\|mention-only>` | 발언 순서 모드 실시간 전환 |
 | `/turns <1-20>` | 질문당 최대 연속 턴 수 변경 |
